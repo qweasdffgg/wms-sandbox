@@ -43,19 +43,19 @@ onUnmounted(() => {
     @click.self="store.setAlgorithmModalOpen(false)"
   >
     <div
-      class="flex max-h-[82vh] w-full max-w-[760px] flex-col overflow-hidden rounded-md border border-white/15 bg-[#14161A]/95 shadow-2xl backdrop-blur-xl"
+      class="flex max-h-[82vh] w-full max-w-[760px] flex-col overflow-hidden rounded-xl border border-slate-400/20 bg-[#0D131F]/95 shadow-2xl backdrop-blur-xl"
     >
       <!-- Header -->
-      <div class="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+      <div class="flex items-center justify-between border-b border-slate-400/15 px-5 py-3.5">
         <div class="flex items-center gap-2.5">
-          <BookOpen class="h-4 w-4 text-[#FF4D00]" />
-          <h2 class="font-numeric text-sm font-semibold tracking-wider text-[#E5E7EB]">
+          <BookOpen class="h-4 w-4 text-[#38BDF8]" />
+          <h2 class="font-numeric text-sm font-semibold tracking-wider text-[#F1F5F9]">
             WMS-SANDBOX // 运筹算法与物理契约说明
           </h2>
         </div>
         <button
           type="button"
-          class="cursor-pointer rounded border border-white/15 p-1 text-white/60 transition-colors hover:border-white/30 hover:text-white"
+          class="cursor-pointer rounded-md border border-slate-400/20 p-1 text-[#94A3B8] transition-colors hover:border-slate-400/40 hover:text-[#F1F5F9]"
           title="关闭说明弹窗 (Esc)"
           @click="store.setAlgorithmModalOpen(false)"
         >
@@ -64,7 +64,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Tabs -->
-      <div class="flex border-b border-white/10 bg-[#0B0C0E]/65 px-5">
+      <div class="flex border-b border-slate-400/15 bg-slate-950/60 px-5">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -72,8 +72,8 @@ onUnmounted(() => {
           class="font-numeric flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-medium transition-colors"
           :class="
             activeTab === tab.id
-              ? 'border-[#00E599] text-[#00E599]'
-              : 'border-transparent text-white/55 hover:text-white'
+              ? 'border-[#38BDF8] text-[#F8FAFC]'
+              : 'border-transparent text-[#94A3B8] hover:text-[#F1F5F9]'
           "
           @click="activeTab = tab.id"
         >

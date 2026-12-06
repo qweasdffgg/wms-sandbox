@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
-  Activity,
-  AlertTriangle,
-  BarChart3,
-  CheckCircle2,
   ChevronDown,
-  ChevronUp,
   ClipboardList,
   Pause,
   Play,
   Plus,
   Sparkles,
-  TrendingDown,
   X,
 } from 'lucide-vue-next'
 import type { PickingAlgorithm } from '@/engine/types'
@@ -23,8 +17,24 @@ import {
 } from '@/stores/wmsStore'
 
 const store = useWmsStore()
-const orderDrawerOpen = ref(false)
 const dismissReslotBanner = ref(false)
+const presetMenuOpen = ref(false)
+const presetMenuRef = ref<HTMLDivElement | null>(null)
+
+function onDocClick(event: MouseEvent): void {
+  const target = event.target as Node
+  if (presetMenuOpen.value && presetMenuRef.value && !presetMenuRef.value.contains(target)) {
+    presetMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('click', onDocClick)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('click', onDocClick)
+})
 
 const speeds: readonly SimPlaybackSpeed[] = [1, 5, 20]
 
@@ -37,34 +47,25 @@ const presets: readonly { id: ScenarioPresetUi; label: string }[] = [
 const algorithms: readonly { id: PickingAlgorithm; label: string }[] = [
   { id: 's-shape', label: 'S-Shape' },
   { id: 'return', label: 'Return' },
-  { id: 'largest-gap', label: 'Largest Gap' },
+  { id: 'largest-gap', label: 'L-Gap' },
   { id: 'dp-optimal', label: 'DP' },
 ]
 
-const sShapeComp = computed(() => store.benchmarkResult?.results['s-shape'] ?? null)
 const dpComp = computed(() => store.benchmarkResult?.results['dp-optimal'] ?? null)
 const activeComp = computed(
   () => store.benchmarkResult?.results[store.pickingAlgorithm] ?? dpComp.value,
 )
-
-const activeAlgoLabel = computed<string>(() => {
-  const map: Record<PickingAlgorithm, string> = {
-    's-shape': 'S-Shape',
-    return: 'Return',
-    'largest-gap': 'Largest Gap',
-    'dp-optimal': 'DP 最优',
-  }
-  return map[store.pickingAlgorithm]
-})
-
-const comparedComp = computed(() => {
-  // When S-Shape itself is selected, show DP 最优 on the right for reference; otherwise show the active algorithm
-  return store.pickingAlgorithm === 's-shape' ? dpComp.value : activeComp.value
-})
-
-const comparedAlgoLabel = computed<string>(() =>
-  store.pickingAlgorithm === 's-shape' ? 'DP 最优' : activeAlgoLabel.value,
+const comparedComp = computed(() =>
+  store.pickingAlgorithm === 's-shape' ? dpComp.value : activeComp.value,
 )
+
+const formattedSimClock = computed<string>(() => {
+  const total = Math.floor(store.simTimeSeconds)
+  const hrs = String(Math.floor(total / 3600)).padStart(2, '0')
+  const mins = String(Math.floor((total % 3600) / 60)).padStart(2, '0')
+  const secs = String(total % 60).padStart(2, '0')
+  return `${hrs}:${mins}:${secs}`
+})
 
 const sortedOrders = computed(() => {
   const priority: Record<string, number> = {
@@ -112,30 +113,17 @@ const reSlotTimeDelta = computed<{ text: string; isGain: boolean }>(() => {
   const r = store.lastReSlotReport?.estimatedTimeReductionRatio ?? 0
   const pct = r * 100
   if (Math.abs(pct) < 0.05) {
-    return { text: '预估耗时 持平', isGain: true }
+    return { text: '耗时持平', isGain: true }
   }
   if (pct > 0) {
-    return { text: `预估耗时 -${pct.toFixed(1)}%`, isGain: true }
+    return { text: `耗时 -${pct.toFixed(1)}%`, isGain: true }
   }
-  return { text: `预估耗时 +${Math.abs(pct).toFixed(1)}%`, isGain: false }
+  return { text: `耗时 +${Math.abs(pct).toFixed(1)}%`, isGain: false }
 })
 
-const fulfillmentPct = computed<string>(() => {
-  const rate = store.benchmarkResult?.coverage.fulfillmentRate ?? store.kpi?.fulfillmentRate ?? 1
-  return `${(rate * 100).toFixed(1)}%`
-})
-
-const backorderCount = computed<number>(
-  () => store.benchmarkResult?.coverage.backorderCount ?? store.kpi?.backorderCount ?? 0,
-)
-
-const slaBreachCount = computed<number>(
-  () => store.benchmarkResult?.coverage.slaBreachCount ?? store.kpi?.slaBreachCount ?? 0,
-)
-
-// L1 Black-Box 60-Step Order Pulse Waveform Geometry
-const WAVE_W = 360
-const WAVE_H = 32
+// Compact L1 60-Step Black-Box Order Pulse Sparkline
+const WAVE_W = 216
+const WAVE_H = 24
 
 const waveformBars = computed(() => {
   const hist = store.orderPulseHistory
@@ -146,15 +134,15 @@ const waveformBars = computed(() => {
 
   return hist.map((pt, idx) => {
     const x = (offset + idx) * stepX
-    const barH = Math.max(2, (pt.ordersCreated / maxVal) * (WAVE_H - 4))
+    const barH = Math.max(2, (pt.ordersCreated / maxVal) * (WAVE_H - 3))
     const isSurge = pt.preset !== 'normal'
     return {
       key: `${pt.simTimeSeconds}-${idx}`,
-      x: x + 1,
+      x: x + 0.5,
       y: WAVE_H - barH,
-      w: Math.max(2, stepX - 2),
+      w: Math.max(1.5, stepX - 1.5),
       h: barH,
-      color: isSurge ? '#FF4D00' : '#00E599',
+      color: isSurge ? '#F59E0B' : '#38BDF8',
       cx: x + stepX / 2,
       cy: WAVE_H - barH,
     }
@@ -165,14 +153,18 @@ const waveformLinePoints = computed<string>(() => {
   return waveformBars.value.map((b) => `${b.cx.toFixed(1)},${b.cy.toFixed(1)}`).join(' ')
 })
 
-const latestOrderPulse = computed<number>(() => {
-  const hist = store.orderPulseHistory
-  return hist.length > 0 ? (hist[hist.length - 1]?.ordersCreated ?? 0) : 0
+const activePresetLabel = computed<string>(() => {
+  return presets.find((p) => p.id === store.scenarioPreset)?.label ?? '常规'
 })
 
 async function handleReslotClick(): Promise<void> {
   dismissReslotBanner.value = false
   await store.triggerReSlot()
+}
+
+function selectPreset(id: ScenarioPresetUi): void {
+  presetMenuOpen.value = false
+  void store.setScenarioPreset(id)
 }
 
 function formatDeltaPct(val: number): string {
@@ -183,25 +175,25 @@ function formatDeltaPct(val: number): string {
 
 <template>
   <section
-    class="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-6"
+    class="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-5"
   >
-    <!-- L2 Collapsible Lightweight Order Pool Drawer -->
+    <!-- Collapsible L2 Real-Time Order Pool Overlay (Toggled from TopHudBar Icon) -->
     <div
-      v-if="store.viewLevel === 'L2_WAREHOUSE' && orderDrawerOpen"
-      class="hud-surface pointer-events-auto w-full max-w-[880px] rounded-md p-3 shadow-2xl"
+      v-if="store.viewLevel === 'L2_WAREHOUSE' && store.orderPoolOpen"
+      class="hud-surface pointer-events-auto w-full max-w-[840px] rounded-lg p-3.5"
     >
-      <div class="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
-        <div class="font-numeric flex items-center gap-2 text-xs font-semibold text-[#E5E7EB]">
-          <ClipboardList class="h-3.5 w-3.5 text-[#00E599]" />
+      <div class="mb-2 flex items-center justify-between border-b border-slate-400/15 pb-2">
+        <div class="font-numeric flex items-center gap-2 text-xs font-semibold text-[#F1F5F9]">
+          <ClipboardList class="h-3.5 w-3.5 text-[#38BDF8]" />
           <span>{{ store.activeHubConfig.name }} · 实时订单池</span>
-          <span class="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/75">
+          <span class="rounded bg-slate-800/80 px-1.5 py-0.5 text-[10px] text-[#94A3B8]">
             活跃 {{ activeOrderCount }} / 共 {{ store.pendingOrders.length }} 条
           </span>
         </div>
         <button
           type="button"
-          class="cursor-pointer rounded border border-white/10 p-1 text-white/55 hover:border-white/25 hover:text-white"
-          @click="orderDrawerOpen = false"
+          class="cursor-pointer rounded border border-slate-400/15 p-1 text-[#94A3B8] hover:border-slate-400/35 hover:text-[#F1F5F9]"
+          @click="store.setOrderPoolOpen(false)"
         >
           <X class="h-3.5 w-3.5" />
         </button>
@@ -209,8 +201,8 @@ function formatDeltaPct(val: number): string {
 
       <div class="max-h-48 overflow-y-auto pr-1">
         <table class="font-numeric w-full border-collapse text-left text-[11px]">
-          <thead class="sticky top-0 bg-[#14161A] text-[10px] uppercase text-white/45">
-            <tr class="border-b border-white/10">
+          <thead class="sticky top-0 bg-[#0D131F] text-[10px] uppercase text-[#64748B]">
+            <tr class="border-b border-slate-400/15">
               <th class="py-1 pr-3">订单号</th>
               <th class="py-1 pr-3">目的地</th>
               <th class="py-1 pr-3">画像</th>
@@ -223,21 +215,21 @@ function formatDeltaPct(val: number): string {
             <tr
               v-for="order in sortedOrders.slice(0, 24)"
               :key="order.orderId"
-              class="border-b border-white/[0.05] text-white/80 hover:bg-white/[0.03]"
+              class="border-b border-slate-400/10 text-[#CBD5E1] hover:bg-slate-800/35"
             >
-              <td class="py-1 pr-3 font-medium text-[#E5E7EB]">
+              <td class="py-1 pr-3 font-medium text-[#F1F5F9]">
                 {{ order.orderId }}
                 <span
                   v-if="order.isSplitOrder"
-                  class="ml-1 rounded bg-[#FF4D00]/20 px-1 text-[9px] text-[#FF4D00]"
+                  class="ml-1 rounded bg-amber-500/15 px-1 text-[9px] text-[#F59E0B]"
                 >
                   拆单
                 </span>
               </td>
-              <td class="max-w-[180px] truncate py-1 pr-3 font-sans text-white/70">
+              <td class="max-w-[180px] truncate py-1 pr-3 font-sans text-[#94A3B8]">
                 {{ order.destinationName }}
               </td>
-              <td class="py-1 pr-3 font-sans text-[10px] text-white/60">
+              <td class="py-1 pr-3 font-sans text-[10px] text-[#94A3B8]">
                 {{ formatProfileZh(order.profile) }}
               </td>
               <td class="py-1 pr-3 text-right">
@@ -249,8 +241,8 @@ function formatDeltaPct(val: number): string {
                 :class="
                   order.slaDeadlineSimSeconds - store.simTimeSeconds < 300 &&
                   order.status !== 'SHIPPED'
-                    ? 'text-[#FF4D00]'
-                    : 'text-white/65'
+                    ? 'text-[#F59E0B]'
+                    : 'text-[#94A3B8]'
                 "
               >
                 {{
@@ -261,13 +253,13 @@ function formatDeltaPct(val: number): string {
               </td>
               <td class="py-1 text-right">
                 <span
-                  class="rounded border px-1.5 py-0.5 font-sans text-[10px] font-semibold"
+                  class="rounded border px-1.5 py-0.5 font-sans text-[10px] font-medium"
                   :class="
                     order.status === 'SHIPPED'
-                      ? 'border-[#00E599]/35 bg-[#00E599]/10 text-[#00E599]/80'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-[#10B981]'
                       : order.status === 'BACKORDERED'
-                        ? 'border-[#FF4D00]/50 bg-[#FF4D00]/15 text-[#FF4D00]'
-                        : 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8]'
+                        ? 'border-amber-500/40 bg-amber-500/10 text-[#F59E0B]'
+                        : 'border-sky-400/35 bg-sky-400/10 text-[#38BDF8]'
                   "
                 >
                   {{ formatStatusZh(order.status) }}
@@ -279,358 +271,222 @@ function formatDeltaPct(val: number): string {
       </div>
     </div>
 
-    <!-- L2 Latest 3D Re-Slotting Gain Pill -->
+    <!-- Restrained L2 Re-Slotting Gain Micro-Pill -->
     <div
       v-if="store.viewLevel === 'L2_WAREHOUSE' && store.lastReSlotReport && !dismissReslotBanner"
-      class="hud-surface font-numeric pointer-events-auto flex items-center gap-3 rounded-full border-[#00E599]/40 px-3.5 py-1 text-[11px] shadow-xl"
+      class="hud-surface font-numeric pointer-events-auto flex items-center gap-2.5 rounded-full px-3.5 py-1 text-[11px]"
     >
-      <Sparkles class="h-3.5 w-3.5 text-[#00E599]" />
-      <span class="text-[#E5E7EB]">
-        3D 重排完成：搬移 <strong class="text-[#00E599]">{{ store.lastReSlotReport.moveCount }}</strong> 托
+      <span class="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+      <span class="text-[#F1F5F9]">
+        3D 重排完成：搬移 <strong>{{ store.lastReSlotReport.moveCount }}</strong> 托
       </span>
-      <span class="text-white/25">|</span>
-      <span class="text-white/75">
-        黄金层命中
-        <strong class="text-white/90">
-          {{ (store.lastReSlotReport.beforeGoldenZoneHitRate * 100).toFixed(1) }}%
-        </strong>
-        →
-        <strong class="text-[#00E599]">
+      <span class="text-slate-600">·</span>
+      <span class="text-[#94A3B8]">
+        黄金层 {{ (store.lastReSlotReport.beforeGoldenZoneHitRate * 100).toFixed(1) }}% →
+        <strong class="text-[#10B981]">
           {{ (store.lastReSlotReport.afterGoldenZoneHitRate * 100).toFixed(1) }}%
         </strong>
       </span>
-      <span class="text-white/25">|</span>
-      <span :class="reSlotTimeDelta.isGain ? 'text-[#00E599]' : 'text-amber-400'">
+      <span class="text-slate-600">·</span>
+      <span :class="reSlotTimeDelta.isGain ? 'text-[#10B981]' : 'text-[#F59E0B]'">
         {{ reSlotTimeDelta.text }}
       </span>
       <button
         type="button"
-        class="ml-1 cursor-pointer text-white/45 hover:text-white"
+        class="ml-0.5 cursor-pointer text-[#64748B] hover:text-[#F1F5F9]"
         @click="dismissReslotBanner = true"
       >
         <X class="h-3 w-3" />
       </button>
     </div>
 
-    <!-- PRIMARY FLOATING COMMAND DOCK -->
+    <!-- STRICT SINGLE-ROW MINIMALIST COMMAND DOCK (height: 48px) -->
     <div
-      class="hud-surface pointer-events-auto flex flex-col gap-1.5 rounded-md px-3.5 py-2 shadow-2xl"
+      class="hud-surface pointer-events-auto flex h-[48px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl px-3"
     >
-      <!-- L1 REGION MODE: Black-Box Order Pulse Waveform Timeline + Playback & Stress Presets -->
-      <template v-if="store.viewLevel === 'L1_REGION'">
-        <div class="flex flex-wrap items-center justify-center gap-3">
-          <!-- Play / Pause & Speed -->
-          <div class="flex items-center gap-1 rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
-            <button
-              type="button"
-              class="flex cursor-pointer items-center justify-center rounded px-2 py-1 transition-colors"
-              :class="
-                store.isPlaying
-                  ? 'bg-[#00E599] text-[#0B0C0E]'
-                  : 'bg-[#FF4D00] text-[#0B0C0E]'
-              "
-              :title="store.isPlaying ? '暂停仿真' : '继续仿真'"
-              @click="store.togglePlay()"
-            >
-              <Pause v-if="store.isPlaying" class="h-3.5 w-3.5" />
-              <Play v-else class="h-3.5 w-3.5" />
-            </button>
-            <button
-              v-for="sp in speeds"
-              :key="sp"
-              type="button"
-              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold transition-colors"
-              :class="
-                store.speed === sp
-                  ? 'bg-white/15 text-[#E5E7EB]'
-                  : 'text-white/45 hover:text-white/80'
-              "
-              @click="store.setSpeed(sp)"
-            >
-              {{ sp }}x
-            </button>
-          </div>
+      <!-- Simulation Clock: Play/Pause + Speed Pill + Scenario Dropdown -->
+      <div class="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors"
+          :class="
+            store.isPlaying
+              ? 'hud-pill-active'
+              : 'border border-amber-400/45 bg-amber-500/15 text-[#F59E0B]'
+          "
+          :title="store.isPlaying ? '暂停仿真 (Space)' : '继续仿真 (Space)'"
+          @click="store.togglePlay()"
+        >
+          <Pause v-if="store.isPlaying" class="h-3.5 w-3.5" />
+          <Play v-else class="h-3.5 w-3.5" />
+        </button>
 
-          <span class="h-6 w-px bg-white/10" />
-
-          <!-- Black-Box 60-Step Order Peak Waveform Timeline -->
-          <div class="flex items-center gap-2.5">
-            <div class="font-numeric flex flex-col text-[10px]">
-              <span class="flex items-center gap-1 font-semibold text-white/75">
-                <Activity class="h-3 w-3 text-[#00E599]" />
-                黑匣子波峰
-              </span>
-              <span class="text-[9px] text-white/45">
-                +{{ latestOrderPulse }} 单/步 · 60T
-              </span>
-            </div>
-
-            <div class="rounded border border-white/10 bg-[#0B0C0E]/90 px-2 py-1">
-              <svg :width="WAVE_W" :height="WAVE_H" class="block overflow-visible">
-                <!-- Baseline hairline -->
-                <line
-                  x1="0"
-                  :y1="WAVE_H - 0.5"
-                  :x2="WAVE_W"
-                  :y2="WAVE_H - 0.5"
-                  stroke="rgba(255,255,255,0.12)"
-                  stroke-width="1"
-                />
-                <!-- Pulse histogram bars -->
-                <rect
-                  v-for="bar in waveformBars"
-                  :key="bar.key"
-                  :x="bar.x"
-                  :y="bar.y"
-                  :width="bar.w"
-                  :height="bar.h"
-                  :fill="bar.color"
-                  fill-opacity="0.38"
-                />
-                <!-- Crisp envelope sparkline -->
-                <polyline
-                  v-if="waveformBars.length >= 2"
-                  :points="waveformLinePoints"
-                  fill="none"
-                  :stroke="store.scenarioPreset === 'normal' ? '#00E599' : '#FF4D00'"
-                  stroke-width="1.25"
-                />
-              </svg>
-            </div>
-          </div>
-
-          <span class="h-6 w-px bg-white/10" />
-
-          <!-- 3 Stress Scenario Presets -->
-          <div class="flex items-center gap-1 rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
-            <button
-              v-for="preset in presets"
-              :key="preset.id"
-              type="button"
-              class="font-numeric cursor-pointer rounded px-2.5 py-1 text-[11px] font-medium transition-colors"
-              :class="
-                store.scenarioPreset === preset.id
-                  ? preset.id === 'normal'
-                    ? 'bg-white/15 text-[#E5E7EB]'
-                    : 'bg-[#FF4D00] text-[#0B0C0E] font-semibold'
-                  : 'text-white/55 hover:text-white'
-              "
-              @click="store.setScenarioPreset(preset.id)"
-            >
-              {{ preset.label }}
-            </button>
-          </div>
-
+        <div class="flex items-center rounded-md border border-slate-400/15 bg-slate-950/50 p-0.5">
           <button
+            v-for="sp in speeds"
+            :key="sp"
             type="button"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-[#00E599]/45 bg-[#00E599]/10 px-2.5 py-1 text-[11px] font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
-            @click="store.openAnalyticsDrawer()"
+            class="font-numeric cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+            :class="
+              store.speed === sp
+                ? 'hud-pill-active font-semibold'
+                : 'border border-transparent text-[#64748B] hover:text-[#F1F5F9]'
+            "
+            @click="store.setSpeed(sp)"
           >
-            <BarChart3 class="h-3.5 w-3.5" />
-            <span>深度分析</span>
+            {{ sp }}x
           </button>
         </div>
 
-        <!-- Compact L1 Network Legend & Hint Strip -->
-        <div
-          class="font-numeric flex flex-wrap items-center justify-center gap-4 border-t border-white/[0.08] pt-1 text-[10px] text-white/55"
-        >
-          <span class="flex items-center gap-1.5">
-            <span class="h-1.5 w-3 rounded-full bg-[#00E599]" />
-            CDC→RDC/FDC 跨仓调拨补货
-          </span>
-          <span class="flex items-center gap-1.5">
-            <span class="h-1.5 w-3 rounded-full bg-[#FF4D00]" />
-            跨区急单支援 / 负载预警
-          </span>
-          <span class="text-white/25">|</span>
-          <span>
-            全网订单 <strong class="text-[#E5E7EB]">{{ store.kpi?.totalOrdersCreated ?? 0 }}</strong> ·
-            已发运 <strong class="text-[#00E599]">{{ store.kpi?.totalOrdersShipped ?? 0 }}</strong> ·
-            拆单 <strong class="text-amber-400">{{ store.kpi?.splitOrderCount ?? 0 }}</strong>
-          </span>
-          <span class="text-white/25">|</span>
-          <span class="text-[#00E599]/80">单击枢纽查看遥测 · 双击直入 3D 单仓</span>
-        </div>
-      </template>
+        <div ref="presetMenuRef" class="relative flex items-center">
+          <button
+            type="button"
+            aria-label="切换压力场景预设"
+            class="font-numeric flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+            :class="
+              presetMenuOpen
+                ? 'hud-pill-active'
+                : 'border-slate-400/15 bg-slate-950/50 text-[#F1F5F9] hover:border-slate-400/35'
+            "
+            @click.stop="presetMenuOpen = !presetMenuOpen"
+          >
+            <span>{{ activePresetLabel }}</span>
+            <ChevronDown class="h-3 w-3 text-[#64748B]" />
+          </button>
 
-      <!-- L2 WAREHOUSE MODE: Full Single-Warehouse Command Dock + Algorithm Benchmark Strip -->
-      <template v-else>
-        <div class="flex flex-wrap items-center justify-center gap-2">
-          <!-- Play / Pause & Speed -->
-          <div class="flex items-center gap-1 rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
-            <button
-              type="button"
-              class="flex cursor-pointer items-center justify-center rounded px-2 py-1 transition-colors"
-              :class="
-                store.isPlaying
-                  ? 'bg-[#00E599] text-[#0B0C0E]'
-                  : 'bg-[#FF4D00] text-[#0B0C0E]'
-              "
-              :title="store.isPlaying ? '暂停仿真' : '继续仿真'"
-              @click="store.togglePlay()"
-            >
-              <Pause v-if="store.isPlaying" class="h-3.5 w-3.5" />
-              <Play v-else class="h-3.5 w-3.5" />
-            </button>
-            <button
-              v-for="sp in speeds"
-              :key="sp"
-              type="button"
-              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold transition-colors"
-              :class="
-                store.speed === sp
-                  ? 'bg-white/15 text-[#E5E7EB]'
-                  : 'text-white/45 hover:text-white/80'
-              "
-              @click="store.setSpeed(sp)"
-            >
-              {{ sp }}x
-            </button>
-          </div>
-
-          <span class="h-4 w-px bg-white/10" />
-
-          <!-- 3 Stress Presets -->
-          <div class="flex items-center gap-1 rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
+          <div
+            v-if="presetMenuOpen"
+            class="hud-surface absolute bottom-10 left-0 z-40 w-[132px] rounded-lg p-1 text-[11px]"
+          >
             <button
               v-for="preset in presets"
               :key="preset.id"
               type="button"
-              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
+              class="font-numeric flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-left transition-colors"
               :class="
                 store.scenarioPreset === preset.id
-                  ? preset.id === 'normal'
-                    ? 'bg-white/15 text-[#E5E7EB]'
-                    : 'bg-[#FF4D00] text-[#0B0C0E] font-semibold'
-                  : 'text-white/55 hover:text-white'
+                  ? 'bg-sky-400/15 font-semibold text-[#F8FAFC]'
+                  : 'text-[#CBD5E1] hover:bg-slate-800/60 hover:text-[#F8FAFC]'
               "
-              @click="store.setScenarioPreset(preset.id)"
+              @click="selectPreset(preset.id)"
             >
-              {{ preset.label }}
+              <span>{{ preset.label }}</span>
             </button>
           </div>
+        </div>
+      </div>
 
-          <span class="h-4 w-px bg-white/10" />
+      <span class="h-5 w-px shrink-0 bg-slate-400/20" />
 
-          <!-- 4 Picking Algorithms -->
-          <div class="flex items-center gap-1 rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
-            <button
-              v-for="algo in algorithms"
-              :key="algo.id"
-              type="button"
-              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
-              :class="
-                store.pickingAlgorithm === algo.id
-                  ? 'bg-[#00E599] text-[#0B0C0E] font-semibold'
-                  : 'text-white/55 hover:text-white'
-              "
-              @click="store.setPickingAlgorithm(algo.id)"
-            >
-              {{ algo.label }}
-            </button>
+      <!-- L1 MODE: Compact Order Pulse Sparkline + Core Network Figures -->
+      <template v-if="store.viewLevel === 'L1_REGION'">
+        <div class="flex shrink-0 items-center gap-2.5">
+          <div class="rounded-md border border-slate-400/15 bg-slate-950/55 px-2 py-1">
+            <svg :width="WAVE_W" :height="WAVE_H" class="block overflow-visible">
+              <line
+                x1="0"
+                :y1="WAVE_H - 0.5"
+                :x2="WAVE_W"
+                :y2="WAVE_H - 0.5"
+                stroke="rgba(148,163,184,0.16)"
+                stroke-width="1"
+              />
+              <rect
+                v-for="bar in waveformBars"
+                :key="bar.key"
+                :x="bar.x"
+                :y="bar.y"
+                :width="bar.w"
+                :height="bar.h"
+                :fill="bar.color"
+                fill-opacity="0.32"
+              />
+              <polyline
+                v-if="waveformBars.length >= 2"
+                :points="waveformLinePoints"
+                fill="none"
+                :stroke="store.scenarioPreset === 'normal' ? '#38BDF8' : '#F59E0B'"
+                stroke-width="1.25"
+              />
+            </svg>
           </div>
+        </div>
 
-          <span class="h-4 w-px bg-white/10" />
+        <span class="h-5 w-px shrink-0 bg-slate-400/20" />
 
+        <div class="font-numeric flex shrink-0 items-center gap-3 text-[11px]">
+          <span class="text-[#94A3B8]">
+            订单 <strong class="text-[#F1F5F9]">{{ store.kpi?.totalOrdersCreated ?? 0 }}</strong>
+          </span>
+          <span class="text-[#94A3B8]">
+            在途 <strong class="text-[#F59E0B]">{{ store.networkInTransitCount }}</strong>
+          </span>
+          <span class="text-[#64748B]">T+ {{ formattedSimClock }}</span>
+        </div>
+      </template>
+
+      <!-- L2 MODE: Picking Algorithm Strip + 2 Clean Action Buttons + Minimalist Gain Micro-Readout -->
+      <template v-else>
+        <!-- 4 Picking Algorithms Compact Segmented Pill -->
+        <div class="flex shrink-0 items-center rounded-md border border-slate-400/15 bg-slate-950/50 p-0.5">
+          <button
+            v-for="algo in algorithms"
+            :key="algo.id"
+            type="button"
+            class="font-numeric cursor-pointer rounded px-2 py-1 text-[11px] font-medium transition-colors"
+            :class="
+              store.pickingAlgorithm === algo.id
+                ? 'hud-pill-active font-semibold'
+                : 'border border-transparent text-[#94A3B8] hover:text-[#F1F5F9]'
+            "
+            @click="store.setPickingAlgorithm(algo.id)"
+          >
+            {{ algo.label }}
+          </button>
+        </div>
+
+        <span class="h-5 w-px shrink-0 bg-slate-400/20" />
+
+        <!-- Two Crisp Action Buttons: Create Wave + Primary Warm-Bronze Re-Slot CTA -->
+        <div class="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             :disabled="store.isBusy"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-[#00E599]/45 bg-[#00E599]/10 px-2.5 py-1 text-[11px] font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E] disabled:opacity-45"
+            class="font-numeric flex cursor-pointer items-center gap-1 rounded-md border border-slate-400/25 bg-slate-800/50 px-2.5 py-1 text-[11px] font-medium text-[#F1F5F9] transition-colors hover:border-sky-400/45 hover:bg-sky-400/10 disabled:opacity-45"
             @click="store.createWaveNow()"
           >
-            <Plus class="h-3.5 w-3.5" />
+            <Plus class="h-3.5 w-3.5 text-[#94A3B8]" />
             <span>建波次</span>
           </button>
 
           <button
             type="button"
             :disabled="store.isBusy"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-[#FF4D00]/55 bg-[#FF4D00]/15 px-2.5 py-1 text-[11px] font-semibold text-[#FF4D00] transition-colors hover:bg-[#FF4D00] hover:text-[#0B0C0E] disabled:opacity-45"
+            class="hud-cta-amber font-numeric flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all disabled:opacity-45"
             @click="handleReslotClick()"
           >
             <Sparkles class="h-3.5 w-3.5" />
             <span>3D 重排</span>
           </button>
-
-          <button
-            type="button"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-white/15 bg-[#0B0C0E]/75 px-2.5 py-1 text-[11px] text-white/75 transition-colors hover:border-white/30 hover:text-white"
-            @click="orderDrawerOpen = !orderDrawerOpen"
-          >
-            <ClipboardList class="h-3.5 w-3.5" />
-            <span>订单池 ({{ store.pendingOrders.length }})</span>
-            <ChevronDown v-if="orderDrawerOpen" class="h-3 w-3" />
-            <ChevronUp v-else class="h-3 w-3" />
-          </button>
-
-          <button
-            type="button"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-[#00E599]/45 bg-[#00E599]/10 px-2.5 py-1 text-[11px] font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
-            @click="store.openAnalyticsDrawer()"
-          >
-            <BarChart3 class="h-3.5 w-3.5" />
-            <span>ECharts 看板</span>
-          </button>
         </div>
 
+        <span class="h-5 w-px shrink-0 bg-slate-400/20" />
+
+        <!-- Minimalist Inline Gain Micro-Badge -->
         <div
-          v-if="sShapeComp && comparedComp && activeComp"
-          class="font-numeric flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-white/[0.08] pt-1.5 text-[11px]"
+          v-if="comparedComp && activeComp"
+          class="font-numeric flex shrink-0 items-center gap-2 text-[11px]"
         >
-          <div class="flex items-center gap-1.5 text-white/60">
-            <span class="inline-block h-0.5 w-3 border-t border-dashed border-[#FF4D00]" />
-            <span>基准 S-Shape</span>
-            <span class="text-[#E5E7EB]">
-              {{ (sShapeComp.route.horizontalDistanceMm / 1000).toFixed(1) }}m
-            </span>
-            <span class="text-white/40">/</span>
-            <span class="text-white/75">{{ sShapeComp.route.totalSeconds.toFixed(1) }}s</span>
-          </div>
-
-          <div class="flex items-center gap-1.5 text-white/60">
-            <span class="inline-block h-1 w-3 rounded-full bg-[#00E599]" />
-            <span>{{ comparedAlgoLabel }}</span>
-            <span class="font-semibold text-[#00E599]">
-              {{ (comparedComp.route.horizontalDistanceMm / 1000).toFixed(1) }}m
-            </span>
-            <span class="text-white/40">/</span>
-            <span class="font-semibold text-[#00E599]">
-              {{ comparedComp.route.totalSeconds.toFixed(1) }}s
-            </span>
-          </div>
-
-          <div class="flex items-center gap-1.5">
-            <TrendingDown class="h-3.5 w-3.5 text-[#00E599]" />
-            <span class="rounded bg-[#00E599]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#00E599]">
-              距离 {{ formatDeltaPct(comparedComp.distanceDeltaVsSShapePct) }}
-            </span>
-            <span class="rounded bg-[#00E599]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#00E599]">
-              耗时 {{ formatDeltaPct(comparedComp.timeDeltaVsSShapePct) }}
-            </span>
-            <span class="text-white/55">
-              当前 UPH <strong class="text-[#E5E7EB]">{{ activeComp.route.estimatedUph.toFixed(0) }}</strong>
-            </span>
-          </div>
-
-          <span class="h-3.5 w-px bg-white/10" />
-
-          <div class="flex items-center gap-3 text-[11px]">
-            <span class="flex items-center gap-1 text-[#00E599]">
-              <CheckCircle2 class="h-3.5 w-3.5" />
-              履约 {{ fulfillmentPct }}
-            </span>
-            <span
-              class="flex items-center gap-1"
-              :class="backorderCount > 0 ? 'text-[#FF4D00]' : 'text-white/60'"
-            >
-              <AlertTriangle v-if="backorderCount > 0" class="h-3 w-3" />
-              缺货 {{ backorderCount }}
-            </span>
-            <span :class="slaBreachCount > 0 ? 'text-[#FF4D00]' : 'text-white/60'">
-              SLA违约 {{ slaBreachCount }}
-            </span>
-          </div>
+          <span
+            class="font-semibold"
+            :class="comparedComp.timeDeltaVsSShapePct <= 0 ? 'text-[#10B981]' : 'text-[#F59E0B]'"
+          >
+            {{ formatDeltaPct(comparedComp.timeDeltaVsSShapePct) }} 耗时
+          </span>
+          <span class="text-slate-600">·</span>
+          <span class="text-[#94A3B8]">
+            UPH <strong class="text-[#F1F5F9]">{{ activeComp.route.estimatedUph.toFixed(0) }}</strong>
+          </span>
         </div>
       </template>
     </div>

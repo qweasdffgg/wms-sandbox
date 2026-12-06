@@ -4,7 +4,7 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
 </script>
 
 <template>
-  <div class="pointer-events-none fixed inset-2.5 z-10 border border-white/[0.06]">
+  <div class="pointer-events-none fixed inset-2.5 z-10 border border-slate-400/[0.08]">
     <!-- Top coordinate ticks (subtle hairlines only so frosted TopHudBar stays pristine) -->
     <div class="absolute inset-x-0 top-0 flex items-start justify-between px-8">
       <div
@@ -52,10 +52,10 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
       </div>
     </div>
 
-    <!-- Four international-orange CAD corner registration brackets -->
-    <span class="absolute -left-px -top-px h-3 w-3 border-l border-t border-[#FF4D00]/90" />
-    <span class="absolute -right-px -top-px h-3 w-3 border-r border-t border-[#FF4D00]/90" />
-    <span class="absolute -bottom-px -left-px h-3 w-3 border-b border-l border-[#FF4D00]/90" />
-    <span class="absolute -bottom-px -right-px h-3 w-3 border-b border-r border-[#FF4D00]/90" />
+    <!-- Four subtle architectural ice-blue corner registration brackets -->
+    <span class="absolute -left-px -top-px h-3 w-3 border-l border-t border-sky-400/50" />
+    <span class="absolute -right-px -top-px h-3 w-3 border-r border-t border-sky-400/50" />
+    <span class="absolute -bottom-px -left-px h-3 w-3 border-b border-l border-sky-400/50" />
+    <span class="absolute -bottom-px -right-px h-3 w-3 border-b border-r border-sky-400/50" />
   </div>
 </template>

@@ -306,20 +306,20 @@ onUnmounted(() => {
     @click.self="store.setCommandPaletteOpen(false)"
   >
     <div
-      class="w-full max-w-[580px] overflow-hidden rounded-md border border-white/15 bg-[#14161A]/95 shadow-2xl backdrop-blur-xl"
+      class="w-full max-w-[580px] overflow-hidden rounded-xl border border-slate-400/20 bg-[#0D131F]/95 shadow-2xl backdrop-blur-xl"
     >
       <!-- Search Input -->
-      <div class="flex items-center gap-2.5 border-b border-white/10 px-4 py-3">
-        <Search class="h-4 w-4 text-[#00E599]" />
+      <div class="flex items-center gap-2.5 border-b border-slate-400/15 px-4 py-3">
+        <Search class="h-4 w-4 text-[#38BDF8]" />
         <input
           ref="inputRef"
           v-model="query"
           type="text"
           placeholder="输入命令、枢纽代码或操作（如 DP、重排、CSV、JP-OSA）..."
-          class="font-numeric w-full bg-transparent text-xs text-[#E5E7EB] placeholder-white/35 focus:outline-none"
+          class="font-numeric w-full bg-transparent text-xs text-[#F1F5F9] placeholder-[#64748B] focus:outline-none"
         />
         <span
-          class="font-numeric rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-white/45"
+          class="font-numeric rounded border border-slate-400/20 px-1.5 py-0.5 text-[10px] text-[#94A3B8]"
         >
           ESC
         </span>
@@ -329,7 +329,7 @@ onUnmounted(() => {
       <div class="max-h-[360px] overflow-y-auto py-1.5">
         <div
           v-if="filteredItems.length === 0"
-          class="font-numeric px-4 py-6 text-center text-xs text-white/45"
+          class="font-numeric px-4 py-6 text-center text-xs text-[#64748B]"
         >
           无匹配命令
         </div>
@@ -341,39 +341,39 @@ onUnmounted(() => {
           class="flex w-full cursor-pointer items-center justify-between px-4 py-2 text-left text-xs transition-colors"
           :class="
             idx === activeIndex
-              ? 'bg-[#00E599]/15 text-[#E5E7EB]'
-              : 'text-white/70 hover:bg-white/[0.04] hover:text-white'
+              ? 'bg-sky-400/15 text-[#F8FAFC]'
+              : 'text-[#CBD5E1] hover:bg-slate-800/50 hover:text-[#F8FAFC]'
           "
           @mouseenter="activeIndex = idx"
           @click="executeItem(item)"
         >
           <div class="flex items-center gap-2.5">
-            <Globe2 v-if="item.icon === 'globe'" class="h-3.5 w-3.5 text-[#00E599]" />
-            <Building2 v-else-if="item.icon === 'hub'" class="h-3.5 w-3.5 text-[#FF4D00]" />
-            <Grid2x2 v-else-if="item.icon === 'grid'" class="h-3.5 w-3.5 text-[#00E599]" />
-            <Scissors v-else-if="item.icon === 'cutaway'" class="h-3.5 w-3.5 text-[#FF4D00]" />
-            <Zap v-else-if="item.icon === 'perf'" class="h-3.5 w-3.5 text-[#00E599]" />
-            <Sparkles v-else-if="item.icon === 'reslot'" class="h-3.5 w-3.5 text-[#FF4D00]" />
-            <Plus v-else-if="item.icon === 'wave'" class="h-3.5 w-3.5 text-[#00E599]" />
-            <BarChart3 v-else-if="item.icon === 'chart'" class="h-3.5 w-3.5 text-[#00E599]" />
-            <BookOpen v-else-if="item.icon === 'book'" class="h-3.5 w-3.5 text-[#FF4D00]" />
+            <Globe2 v-if="item.icon === 'globe'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+            <Building2 v-else-if="item.icon === 'hub'" class="h-3.5 w-3.5 text-[#F59E0B]" />
+            <Grid2x2 v-else-if="item.icon === 'grid'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+            <Scissors v-else-if="item.icon === 'cutaway'" class="h-3.5 w-3.5 text-[#94A3B8]" />
+            <Zap v-else-if="item.icon === 'perf'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+            <Sparkles v-else-if="item.icon === 'reslot'" class="h-3.5 w-3.5 text-[#F59E0B]" />
+            <Plus v-else-if="item.icon === 'wave'" class="h-3.5 w-3.5 text-[#10B981]" />
+            <BarChart3 v-else-if="item.icon === 'chart'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+            <BookOpen v-else-if="item.icon === 'book'" class="h-3.5 w-3.5 text-[#94A3B8]" />
             <Download v-else-if="item.icon === 'download'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <Upload v-else-if="item.icon === 'upload'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <Camera v-else-if="item.icon === 'camera'" class="h-3.5 w-3.5 text-[#00E599]" />
-            <RotateCcw v-else class="h-3.5 w-3.5 text-[#FF4D00]" />
+            <Upload v-else-if="item.icon === 'upload'" class="h-3.5 w-3.5 text-[#F59E0B]" />
+            <Camera v-else-if="item.icon === 'camera'" class="h-3.5 w-3.5 text-[#94A3B8]" />
+            <RotateCcw v-else class="h-3.5 w-3.5 text-[#F59E0B]" />
             <span>{{ item.label }}</span>
           </div>
 
           <div class="font-numeric flex items-center gap-2 text-[10px]">
-            <span class="text-white/35">{{ item.group }}</span>
-            <CornerDownLeft v-if="idx === activeIndex" class="h-3 w-3 text-[#00E599]" />
+            <span class="text-[#64748B]">{{ item.group }}</span>
+            <CornerDownLeft v-if="idx === activeIndex" class="h-3 w-3 text-[#38BDF8]" />
           </div>
         </button>
       </div>
 
       <!-- Footer Shortcut Legend -->
       <div
-        class="font-numeric flex items-center justify-between border-t border-white/10 bg-[#0B0C0E]/75 px-4 py-1.5 text-[10px] text-white/40"
+        class="font-numeric flex items-center justify-between border-t border-slate-400/15 bg-slate-950/65 px-4 py-1.5 text-[10px] text-[#64748B]"
       >
         <span class="flex items-center gap-1">
           <Command class="h-3 w-3" />

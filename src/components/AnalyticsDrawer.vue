@@ -104,9 +104,9 @@ function renderPickingChart(): void {
         type: 'value',
         name: 'UPH',
         nameGap: 10,
-        nameTextStyle: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 9 },
+        nameTextStyle: { color: '#10B981', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
-        axisLabel: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 10 },
+        axisLabel: { color: '#10B981', fontFamily: MONO_FONT, fontSize: 10 },
       },
     ],
     series: [
@@ -116,7 +116,7 @@ function renderPickingChart(): void {
         barMaxWidth: 20,
         data: distances.map((v, idx) => ({
           value: v,
-          itemStyle: { color: idx === 3 ? '#00E599' : idx === 0 ? '#FF4D00' : '#475569' },
+          itemStyle: { color: idx === 3 ? '#10B981' : idx === 0 ? '#F59E0B' : '#475569' },
         })),
       },
       {
@@ -132,8 +132,8 @@ function renderPickingChart(): void {
         yAxisIndex: 1,
         smooth: true,
         symbolSize: 6,
-        lineStyle: { color: '#00E599', width: 2 },
-        itemStyle: { color: '#00E599' },
+        lineStyle: { color: '#38BDF8', width: 2 },
+        itemStyle: { color: '#38BDF8' },
         data: uphs,
       },
     ],
@@ -172,8 +172,8 @@ function renderSlottingChart(): void {
         return [
           `<strong>${name}</strong>`,
           `预估总耗时: <strong>${totalSec[idx]}s</strong>`,
-          `L2 黄金层命中: <strong style="color:#00E599">${goldenPct[idx]}%</strong>`,
-          `均垂直存取耗时: <strong style="color:#FF4D00">${avgVert[idx]}s</strong>`,
+          `L2 黄金层命中: <strong style="color:#10B981">${goldenPct[idx]}%</strong>`,
+          `均垂直存取耗时: <strong style="color:#F59E0B">${avgVert[idx]}s</strong>`,
         ].join('<br/>')
       },
     },
@@ -206,9 +206,9 @@ function renderSlottingChart(): void {
         name: '黄金层%',
         nameGap: 10,
         max: 100,
-        nameTextStyle: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 9 },
+        nameTextStyle: { color: '#10B981', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
-        axisLabel: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 10 },
+        axisLabel: { color: '#10B981', fontFamily: MONO_FONT, fontSize: 10 },
       },
     ],
     series: [
@@ -218,7 +218,7 @@ function renderSlottingChart(): void {
         barMaxWidth: 24,
         data: totalSec.map((v, idx) => ({
           value: v,
-          itemStyle: { color: idx >= 2 ? '#00E599' : '#475569' },
+          itemStyle: { color: idx >= 2 ? '#38BDF8' : '#475569' },
         })),
       },
       {
@@ -227,8 +227,8 @@ function renderSlottingChart(): void {
         yAxisIndex: 1,
         smooth: true,
         symbolSize: 6,
-        lineStyle: { color: '#00E599', width: 2 },
-        itemStyle: { color: '#00E599' },
+        lineStyle: { color: '#10B981', width: 2 },
+        itemStyle: { color: '#10B981' },
         data: goldenPct,
       },
     ],
@@ -339,7 +339,7 @@ function renderAisleHeatmapChart(): void {
       itemHeight: 110,
       textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 9 },
       inRange: {
-        color: ['#11141B', '#1E3A5F', '#00E599', '#F59E0B', '#FF4D00'],
+        color: ['#0F172A', '#1E3A5F', '#0EA5E9', '#10B981', '#F59E0B'],
       },
     },
     series: [
@@ -418,9 +418,9 @@ function renderNetworkChart(): void {
         type: 'value',
         name: '单量',
         nameGap: 10,
-        nameTextStyle: { color: '#FF4D00', fontFamily: MONO_FONT, fontSize: 9 },
+        nameTextStyle: { color: '#F59E0B', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
-        axisLabel: { color: '#FF4D00', fontFamily: MONO_FONT, fontSize: 10 },
+        axisLabel: { color: '#F59E0B', fontFamily: MONO_FONT, fontSize: 10 },
       },
     ],
     series: [
@@ -435,7 +435,7 @@ function renderNetworkChart(): void {
         name: 'SLA 达成(%)',
         type: 'bar',
         barMaxWidth: 16,
-        itemStyle: { color: '#00E599' },
+        itemStyle: { color: '#10B981' },
         data: slas,
       },
       {
@@ -443,8 +443,8 @@ function renderNetworkChart(): void {
         type: 'line',
         yAxisIndex: 1,
         smooth: true,
-        lineStyle: { color: '#FF4D00', width: 2 },
-        itemStyle: { color: '#FF4D00' },
+        lineStyle: { color: '#F59E0B', width: 2 },
+        itemStyle: { color: '#F59E0B' },
         data: pending,
       },
       {
@@ -537,28 +537,28 @@ onUnmounted(() => {
 <template>
   <div
     v-if="store.analyticsDrawerOpen"
-    class="fixed inset-0 z-40 flex items-center justify-end bg-[#0B0C0E]/55 backdrop-blur-xs"
+    class="fixed inset-0 z-40 flex items-center justify-end bg-[#0E1624]/60 backdrop-blur-xs"
     @click.self="store.closeAnalyticsDrawer()"
   >
     <aside
-      class="flex h-full w-[min(92vw,880px)] flex-col border-l border-white/15 bg-[#14161A]/95 shadow-2xl backdrop-blur-xl"
+      class="flex h-full w-[min(92vw,880px)] flex-col border-l border-slate-400/20 bg-[#0D131F]/95 shadow-2xl backdrop-blur-xl"
     >
       <!-- Header -->
-      <div class="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+      <div class="flex items-center justify-between border-b border-slate-400/15 px-5 py-3.5">
         <div class="flex items-center gap-2.5">
-          <BarChart3 class="h-4 w-4 text-[#00E599]" />
-          <h2 class="font-numeric text-sm font-semibold tracking-wider text-[#E5E7EB]">
+          <BarChart3 class="h-4 w-4 text-[#38BDF8]" />
+          <h2 class="font-numeric text-sm font-semibold tracking-wider text-[#F1F5F9]">
             ECharts 深度运筹分析看板
           </h2>
           <!-- Interactive L1 / L2 Analytical Perspective Switcher -->
-          <div class="flex items-center rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
+          <div class="flex items-center rounded-md border border-slate-400/15 bg-slate-950/60 p-0.5">
             <button
               type="button"
-              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[10px] font-semibold transition-colors"
+              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[10px] font-medium transition-colors"
               :class="
                 isL1Focus
-                  ? 'bg-[#00E599]/20 text-[#00E599]'
-                  : 'text-white/55 hover:text-white'
+                  ? 'hud-pill-active font-semibold'
+                  : 'border border-transparent text-[#94A3B8] hover:text-[#F1F5F9]'
               "
               @click="activeDrawerTab = 'L1'"
             >
@@ -566,11 +566,11 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[10px] font-semibold transition-colors"
+              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[10px] font-medium transition-colors"
               :class="
                 !isL1Focus
-                  ? 'bg-[#FF4D00]/20 text-[#FF4D00]'
-                  : 'text-white/55 hover:text-white'
+                  ? 'hud-pill-active font-semibold'
+                  : 'border border-transparent text-[#94A3B8] hover:text-[#F1F5F9]'
               "
               @click="activeDrawerTab = 'L2'"
             >
@@ -582,7 +582,7 @@ onUnmounted(() => {
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-white/15 bg-[#0B0C0E]/80 px-2.5 py-1 text-[11px] text-white/75 transition-colors hover:border-white/30 hover:text-white"
+            class="font-numeric flex cursor-pointer items-center gap-1 rounded-md border border-slate-400/20 bg-slate-900/70 px-2.5 py-1 text-[11px] text-[#CBD5E1] transition-colors hover:border-slate-400/40 hover:text-[#F8FAFC]"
             @click="
               () => {
                 void store.refreshBenchmark()
@@ -596,16 +596,16 @@ onUnmounted(() => {
 
           <button
             type="button"
-            class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-[#00E599]/45 bg-[#00E599]/10 px-2.5 py-1 text-[11px] font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
+            class="font-numeric flex cursor-pointer items-center gap-1 rounded-md border border-sky-400/35 bg-sky-400/12 px-2.5 py-1 text-[11px] font-medium text-[#F1F5F9] transition-colors hover:border-sky-400/55 hover:bg-sky-400/20"
             @click="store.triggerExportBenchmarkCsv()"
           >
-            <Download class="h-3 w-3" />
+            <Download class="h-3 w-3 text-[#38BDF8]" />
             <span>导出对照 CSV</span>
           </button>
 
           <button
             type="button"
-            class="cursor-pointer rounded border border-white/15 p-1 text-white/60 transition-colors hover:border-white/30 hover:text-white"
+            class="cursor-pointer rounded-md border border-slate-400/20 p-1 text-[#94A3B8] transition-colors hover:border-slate-400/40 hover:text-[#F1F5F9]"
             title="关闭分析抽屉 (Esc)"
             @click="store.closeAnalyticsDrawer()"
           >
@@ -616,28 +616,28 @@ onUnmounted(() => {
 
       <!-- Coverage-Aware Guardrail Summary Bar -->
       <div
-        class="font-numeric flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0B0C0E]/70 px-5 py-2 text-[11px]"
+        class="font-numeric flex flex-wrap items-center justify-between gap-3 border-b border-slate-400/15 bg-slate-950/60 px-5 py-2 text-[11px]"
       >
         <div class="flex items-center gap-4">
-          <span class="text-white/50">
+          <span class="text-[#94A3B8]">
             完整履约率
-            <strong class="text-[#00E599]">
+            <strong class="text-[#10B981]">
               {{ ((store.kpi?.fulfillmentRate ?? 1) * 100).toFixed(1) }}%
             </strong>
           </span>
-          <span class="text-white/50">
+          <span class="text-[#94A3B8]">
             缺货挂起(Backorder)
-            <strong :class="(store.kpi?.backorderCount ?? 0) > 0 ? 'text-[#FF4D00]' : 'text-[#E5E7EB]'">
+            <strong :class="(store.kpi?.backorderCount ?? 0) > 0 ? 'text-[#F59E0B]' : 'text-[#F1F5F9]'">
               {{ store.kpi?.backorderCount ?? 0 }}
             </strong>
           </span>
-          <span class="text-white/50">
+          <span class="text-[#94A3B8]">
             SLA 违约
-            <strong :class="(store.kpi?.slaBreachCount ?? 0) > 0 ? 'text-[#FF4D00]' : 'text-[#E5E7EB]'">
+            <strong :class="(store.kpi?.slaBreachCount ?? 0) > 0 ? 'text-rose-400' : 'text-[#F1F5F9]'">
               {{ store.kpi?.slaBreachCount ?? 0 }}
             </strong>
           </span>
-          <span class="text-white/50">
+          <span class="text-[#94A3B8]">
             在途跨仓调拨
             <strong class="text-[#38BDF8]">{{ store.networkInTransitCount }}</strong>
           </span>
@@ -646,7 +646,7 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="store.isBusy"
-          class="flex cursor-pointer items-center gap-1 rounded border border-[#FF4D00]/50 bg-[#FF4D00]/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#FF4D00] transition-colors hover:bg-[#FF4D00] hover:text-[#0B0C0E]"
+          class="hud-cta-amber flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-0.5 text-[10px] font-semibold transition-all disabled:opacity-45"
           @click="store.triggerReSlot()"
         >
           <Sparkles class="h-3 w-3" />
@@ -658,28 +658,28 @@ onUnmounted(() => {
       <div ref="drawerBodyRef" class="grid flex-1 grid-cols-2 gap-3 overflow-y-auto p-4">
         <!-- Chart 4: Multi-Hub Network Health (Promoted first in L1 tab) -->
         <div
-          class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
+          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
           :class="isL1Focus ? 'order-1' : 'order-4'"
         >
           <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
+            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
               多仓全网库容与履约健康度对比 (5 Hubs)
             </span>
-            <span class="font-numeric text-[10px] text-white/40">L1 GLOBAL</span>
+            <span class="font-numeric text-[10px] text-[#64748B]">L1 GLOBAL</span>
           </div>
           <div ref="networkEl" class="h-[230px] w-full" />
         </div>
 
         <!-- Chart 1: 4 Picking Algorithms Fair Comparison -->
         <div
-          class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
+          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
           :class="isL1Focus ? 'order-2' : 'order-1'"
         >
           <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
+            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
               四类拣货路径算法公平对照 ({{ store.activeHubId }})
             </span>
-            <span class="font-numeric text-[10px] text-[#00E599]">
+            <span class="font-numeric text-[10px] text-[#38BDF8]">
               {{ store.benchmarkResult?.stopCount ?? 0 }} STOPS
             </span>
           </div>
@@ -688,14 +688,14 @@ onUnmounted(() => {
 
         <!-- Chart 2: 3D Slotting & Re-Slotting Gain Comparison -->
         <div
-          class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
+          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
           :class="isL1Focus ? 'order-3' : 'order-2'"
         >
           <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
+            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
               3D 货位策略与 Re-Slotting 重排收益
             </span>
-            <span class="font-numeric text-[10px] text-[#FF4D00]">
+            <span class="font-numeric text-[10px] text-[#F59E0B]">
               L2 GOLDEN ZONE
             </span>
           </div>
@@ -704,14 +704,14 @@ onUnmounted(() => {
 
         <!-- Chart 3: Aisle x Level Congestion & Access Heatmap -->
         <div
-          class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
+          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
           :class="isL1Focus ? 'order-4' : 'order-3'"
         >
           <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
+            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
               巷道拥堵与 L1–L4 访问热度分布 ({{ store.activeHubId }})
             </span>
-            <span class="font-numeric text-[10px] text-white/40">HEATMAP</span>
+            <span class="font-numeric text-[10px] text-[#64748B]">HEATMAP</span>
           </div>
           <div ref="heatmapEl" class="h-[230px] w-full" />
         </div>

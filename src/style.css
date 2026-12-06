@@ -1,31 +1,35 @@
 @import "tailwindcss";
 
 @theme {
-  --color-obsidian: #0B0C0E;
-  --color-carbon: #14161A;
-  --color-carbon-elevated: #1A1D23;
-  --color-intl-orange: #FF4D00;
-  --color-signal-mint: #00E599;
-  --color-hud-text: #E5E7EB;
-  --color-hud-muted: #8B93A1;
+  --color-obsidian: #0E1624;
+  --color-carbon: #0D131F;
+  --color-carbon-elevated: #162033;
+  --color-intl-orange: #D97706;
+  --color-signal-mint: #10B981;
+  --color-ice-blue: #38BDF8;
+  --color-hud-text: #F1F5F9;
+  --color-hud-muted: #94A3B8;
   --font-sans: "Inter", "IBM Plex Sans", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", "SFMono-Regular", "Consolas", monospace;
 }
 
 :root {
-  --wms-bg-obsidian: #0B0C0E;
-  --wms-bg-carbon: #14161A;
-  --wms-bg-carbon-alpha: rgba(20, 22, 26, 0.84);
-  --wms-accent-orange: #FF4D00;
-  --wms-accent-mint: #00E599;
+  --wms-bg-obsidian: #0E1624;
+  --wms-bg-carbon: #0D131F;
+  --wms-bg-carbon-alpha: rgba(13, 19, 31, 0.78);
+  --wms-accent-ice: #38BDF8;
+  --wms-accent-ice-bg: rgba(56, 189, 248, 0.16);
+  --wms-accent-ice-border: rgba(56, 189, 248, 0.45);
+  --wms-accent-orange: #F59E0B;
+  --wms-accent-mint: #10B981;
   --wms-accent-amber: #F59E0B;
   --wms-accent-danger: #EF4444;
-  --wms-text-primary: #E5E7EB;
-  --wms-text-secondary: #9CA3AF;
-  --wms-text-muted: #6B7280;
-  --wms-border-hairline: rgba(255, 255, 255, 0.09);
-  --wms-border-active: rgba(255, 255, 255, 0.22);
-  --wms-grid-line: rgba(255, 255, 255, 0.05);
+  --wms-text-primary: #F1F5F9;
+  --wms-text-secondary: #94A3B8;
+  --wms-text-muted: #64748B;
+  --wms-border-hairline: rgba(148, 163, 184, 0.16);
+  --wms-border-active: rgba(56, 189, 248, 0.45);
+  --wms-grid-line: rgba(148, 163, 184, 0.06);
 }
 
 *,
@@ -42,8 +46,8 @@ body,
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background-color: #0B0C0E;
-  color: #E5E7EB;
+  background-color: #0E1624;
+  color: #F1F5F9;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -51,8 +55,8 @@ body,
 }
 
 ::selection {
-  background-color: rgba(255, 77, 0, 0.32);
-  color: #FFFFFF;
+  background-color: rgba(56, 189, 248, 0.28);
+  color: #F8FAFC;
 }
 
 .font-numeric {
@@ -60,14 +64,60 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* Linear / Apple Pro Frosted Glass Architectural Instrument Surface */
 .hud-surface {
-  background-color: var(--wms-bg-carbon-alpha);
-  border: 1px solid var(--wms-border-hairline);
-  backdrop-filter: blur(12px);
+  background-color: rgba(13, 19, 31, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .hud-hairline {
-  border-color: var(--wms-border-hairline);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* Restrained Soft Ice-Blue Selected / Active Pill */
+.hud-pill-active {
+  background-color: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #F8FAFC;
+}
+
+/* Restrained Glazed Deep-Blue Primary Action Button */
+.hud-cta-blue {
+  background: linear-gradient(135deg, #1D4ED8 0%, #0284C7 100%);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #F8FAFC;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.28);
+}
+
+.hud-cta-blue:hover {
+  background: linear-gradient(135deg, #2563EB 0%, #0EA5E9 100%);
+}
+
+/* Restrained Warm Amber-Bronze Primary Action Button (Re-Slotting CTA) */
+.hud-cta-amber {
+  background: linear-gradient(135deg, #B45309 0%, #D97706 100%);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #F8FAFC;
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.25);
+}
+
+.hud-cta-amber:hover {
+  background: linear-gradient(135deg, #C25E0A 0%, #EA8A0C 100%);
+}
+
+/* Strip native OS/Chromium select triangle cleanly so only our Lucide chevron renders */
+select.hud-select {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-image: none !important;
+}
+
+select.hud-select::-ms-expand {
+  display: none;
 }
 
 /* L1 MapLibre Port Hub Pulsing Precision Markers */
@@ -110,7 +160,7 @@ body,
   width: 24px;
   height: 24px;
   border-radius: 9999px;
-  border: 1.5px solid var(--hub-accent, #00e599);
+  border: 1.5px solid var(--hub-accent, #10b981);
   animation: wms-hub-pulse 2.2s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
   pointer-events: none;
 }
@@ -121,9 +171,9 @@ body,
   width: 20px;
   height: 20px;
   border-radius: 9999px;
-  background: rgba(11, 12, 14, 0.92);
-  border: 2px solid var(--hub-accent, #00e599);
-  box-shadow: 0 0 14px var(--hub-accent, #00e599);
+  background: rgba(13, 19, 31, 0.92);
+  border: 2px solid var(--hub-accent, #10b981);
+  box-shadow: 0 0 12px var(--hub-accent, #10b981);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -135,13 +185,13 @@ body,
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: var(--hub-accent, #00e599);
+  background: var(--hub-accent, #10b981);
 }
 
 .wms-hub-marker:hover .wms-hub-marker-core,
 .wms-hub-marker.is-selected .wms-hub-marker-core {
-  transform: scale(1.24);
-  box-shadow: 0 0 22px var(--hub-accent, #00e599);
+  transform: scale(1.22);
+  box-shadow: 0 0 20px var(--hub-accent, #10b981);
 }
 
 .wms-hub-marker-label {
@@ -150,26 +200,26 @@ body,
   left: 50%;
   transform: translateX(-50%);
   padding: 2px 7px;
-  border-radius: 3px;
-  background: rgba(11, 23, 40, 0.92);
-  border: 1px solid rgba(96, 165, 250, 0.36);
-  color: #e5e7eb;
+  border-radius: 4px;
+  background: rgba(13, 19, 31, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   white-space: nowrap;
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
   pointer-events: auto;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 12px rgba(2, 6, 23, 0.48);
   transition: border-color 0.18s ease, color 0.18s ease;
 }
 
 .wms-hub-marker:hover .wms-hub-marker-label,
 .wms-hub-marker.is-selected .wms-hub-marker-label {
-  border-color: var(--hub-accent, #00e599);
-  color: #ffffff;
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
 }
 
 .wms-hub-marker.label-top .wms-hub-marker-label {
@@ -184,12 +234,12 @@ body,
 }
 
 .maplibregl-ctrl-attrib {
-  background: rgba(11, 12, 14, 0.65) !important;
-  color: rgba(156, 163, 175, 0.65) !important;
+  background: rgba(13, 19, 31, 0.68) !important;
+  color: rgba(148, 163, 184, 0.65) !important;
   font-family: var(--font-mono) !important;
   font-size: 9px !important;
 }
 
 .maplibregl-ctrl-attrib a {
-  color: rgba(156, 163, 175, 0.8) !important;
+  color: rgba(148, 163, 184, 0.85) !important;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type {
   RackLevel,
   RouteResult,
@@ -29,18 +30,19 @@ export interface SceneSyncPayload {
 }
 
 /**
- * V2 L2 Realistic 3D Warehouse Digital Twin Controller:
- * - PCFSoftShadowMap real-time directional sun shadows + ACESFilmicToneMapping
- * - Warm-white high-bay interior point lights + twilight industrial sky hemisphere
- * - Perspective <-> 2D Orthographic smooth switching
- * - Raycast isolated strictly to pickable rack slots
- * - Clean visibility/pause lifecycle when L1 MapLibre map is active
+ * Architectural Prologis / GLP Industrial Warehouse 3D Digital Twin Controller:
+ * - True PBR IBL environment via RoomEnvironment + PMREMGenerator (environmentIntensity = 0.65)
+ * - Clean cold slate-blue atmosphere (#0E1624) with crisp linear horizon fog (zero muddy dark green)
+ * - Three-point architectural lighting: cool-white PCFSoftShadowMap key + slate hemisphere + interior LED lights
+ * - Locked golden 3/4 high architectural camera (~40° pitch, ~42° azimuth) centered in the 65% safe zone
+ * - Perspective <-> 2D Orthographic smooth switching + isolated slot raycasting
  */
 export class WarehouseSceneController {
   private readonly container: HTMLElement
   private readonly callbacks: SceneControllerCallbacks
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene: THREE.Scene
+  private readonly envRenderTarget: THREE.WebGLRenderTarget
   private readonly perspectiveCamera: THREE.PerspectiveCamera
   private readonly orthoCamera: THREE.OrthographicCamera
   private activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera
@@ -93,11 +95,12 @@ export class WarehouseSceneController {
     const height = Math.max(1, container.clientHeight)
     const aspect = width / height
 
+    // Clean cold slate-blue atmosphere & crisp linear horizon fog (keeps warehouse 100% sharp!)
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x111827)
-    this.scene.fog = new THREE.FogExp2(0x111827, 0.00145)
+    this.scene.background = new THREE.Color(0x0e1624)
+    this.scene.fog = new THREE.Fog(0x0e1624, 150, 370)
 
-    this.perspectiveCamera = new THREE.PerspectiveCamera(44, aspect, 0.4, 720)
+    this.perspectiveCamera = new THREE.PerspectiveCamera(40, aspect, 0.5, 650)
     this.orthoCamera = new THREE.OrthographicCamera(-50 * aspect, 50 * aspect, 50, -50, 0.5, 400)
     this.activeCamera = this.perspectiveCamera
 
@@ -111,44 +114,56 @@ export class WarehouseSceneController {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.35
+    this.renderer.toneMappingExposure = 1.16
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.domElement.style.display = 'block'
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     container.appendChild(this.renderer.domElement)
 
-    // Twilight / Dusk Industrial Illumination + Crisp PCF Soft Shadows
-    const hemiLight = new THREE.HemisphereLight(0xc2dbfa, 0x2a364a, 1.32)
-    hemiLight.position.set(0, 75, 0)
+    // True PBR Studio Environment Map via RoomEnvironment + PMREMGenerator (eliminates dead-black plastic look!)
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer)
+    const roomEnv = new RoomEnvironment()
+    this.envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04)
+    this.scene.environment = this.envRenderTarget.texture
+    this.scene.environmentIntensity = 0.65
+    roomEnv.dispose()
+    pmremGenerator.dispose()
+
+    // Three-Point Architectural Illumination
+    const hemiLight = new THREE.HemisphereLight(0xb8d0f0, 0x1e293b, 0.85)
+    hemiLight.position.set(0, 80, 0)
     this.scene.add(hemiLight)
 
-    this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.35)
-    this.sunLight.position.set(95, 78, 64)
+    // Soft cool-white architectural key light casting artifact-free PCF soft shadows
+    this.sunLight = new THREE.DirectionalLight(0xeef5ff, 2.25)
+    this.sunLight.position.set(82, 92, 68)
     this.sunLight.castShadow = true
     this.sunLight.shadow.mapSize.set(2048, 2048)
-    this.sunLight.shadow.camera.near = 10
+    this.sunLight.shadow.camera.near = 15
     this.sunLight.shadow.camera.far = 260
-    this.sunLight.shadow.camera.left = -82
-    this.sunLight.shadow.camera.right = 82
-    this.sunLight.shadow.camera.top = 60
-    this.sunLight.shadow.camera.bottom = -60
-    this.sunLight.shadow.bias = -0.00045
+    this.sunLight.shadow.camera.left = -74
+    this.sunLight.shadow.camera.right = 74
+    this.sunLight.shadow.camera.top = 58
+    this.sunLight.shadow.camera.bottom = -58
+    this.sunLight.shadow.bias = -0.00075
+    this.sunLight.shadow.normalBias = 0.065
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    const harborRimLight = new THREE.DirectionalLight(0x60a5fa, 0.85)
-    harborRimLight.position.set(-64, 48, -72)
-    this.scene.add(harborRimLight)
+    // Subtle cool sky fill light from NW for crisp architectural bevel definition
+    const skyFillLight = new THREE.DirectionalLight(0x93c5fd, 0.42)
+    skyFillLight.position.set(-68, 52, -62)
+    this.scene.add(skyFillLight)
 
     this.scene.add(this.interiorLightsGroup)
 
     this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.075
-    this.controls.maxPolarAngle = Math.PI * 0.482
-    this.controls.minDistance = 11
-    this.controls.maxDistance = 215
+    this.controls.maxPolarAngle = Math.PI * 0.45
+    this.controls.minDistance = 14
+    this.controls.maxDistance = 195
     this.controls.enabled = false
 
     this.resizeObserver = new ResizeObserver(() => {
@@ -203,31 +218,19 @@ export class WarehouseSceneController {
     const cx = lenM / 2
     const cz = depthM / 2
 
-    // Center shadow frustum cleanly around the active warehouse + dock court
-    this.sunLight.position.set(cx + 58, 72, cz + 48)
+    // Center shadow frustum around active warehouse + outer dock aprons
+    this.sunLight.position.set(cx + 52, 86, cz + 46)
     this.sunLight.target.position.set(cx, 0, cz)
     this.sunLight.target.updateMatrixWorld()
 
-    // Rebuild warm-white industrial high-bay interior overhead point lights + exterior dock & road floodlights
+    // Broad cool-white high-bay overhead interior LED illumination across the rack hall
     this.interiorLightsGroup.clear()
     const highBayXs = [lenM * 0.22, lenM * 0.5, lenM * 0.78]
     for (const lx of highBayXs) {
-      const bayLight = new THREE.PointLight(0xfff4e2, 46, 56, 1.35)
-      bayLight.position.set(lx, topology.clearHeightYMm / 1000 - 0.8, cz)
+      const bayLight = new THREE.PointLight(0xf0f6ff, 44, 72, 1.28)
+      bayLight.position.set(lx, topology.clearHeightYMm / 1000 - 0.9, cz)
       this.interiorLightsGroup.add(bayLight)
     }
-    // Exterior West/East dock court + South arterial road warm floodlights so trucks & road shine crisply
-    const roadGlow = new THREE.PointLight(0xfde68a, 44, 76, 1.35)
-    roadGlow.position.set(cx, 12.5, depthM + 16.5)
-    this.interiorLightsGroup.add(roadGlow)
-
-    const westDockGlow = new THREE.PointLight(0xe0f2fe, 34, 48, 1.4)
-    westDockGlow.position.set(-14, 11, cz)
-    this.interiorLightsGroup.add(westDockGlow)
-
-    const eastDockGlow = new THREE.PointLight(0xe0f2fe, 34, 48, 1.4)
-    eastDockGlow.position.set(lenM + 14, 11, cz)
-    this.interiorLightsGroup.add(eastDockGlow)
 
     this.yard = new YardEnvironment(topology)
     this.yard.setVisible(!this.performanceMode)
@@ -347,7 +350,7 @@ export class WarehouseSceneController {
 
     if (mode === 'ortho2d') {
       const spanX = lenM * 0.62
-      const spanZ = depthM * 0.82
+      const spanZ = depthM * 0.86
       const halfH = Math.max(spanZ, spanX / Math.max(0.5, aspect))
       const halfW = halfH * aspect
       this.orthoCamera.left = -halfW
@@ -376,13 +379,19 @@ export class WarehouseSceneController {
     this.perspectiveCamera.up.set(0, 1, 0)
     this.perspectiveCamera.updateProjectionMatrix()
 
-    // Elevated cutaway hero angle showcasing warehouse interior + West/East docking trucks + South arterial road + Tokyo Bay skyline
+    // Golden 3/4 High Architectural Vantage (~40° elevation pitch, ~42° front-right azimuth)
+    // Frames the entire cutaway steel warehouse & outer loading bays cleanly inside the 65% central safe zone
+    const radius = Math.max(lenM, depthM * 1.55) * 1.44
+    const elevRad = (40 * Math.PI) / 180
+    const azimRad = (42 * Math.PI) / 180
+    const horizR = radius * Math.cos(elevRad)
+
     const desiredPos = new THREE.Vector3(
-      cx + lenM * 0.2,
-      Math.max(40, lenM * 0.5),
-      depthM + depthM * 1.98,
+      cx + horizR * Math.sin(azimRad),
+      2.0 + radius * Math.sin(elevRad),
+      cz + horizR * Math.cos(azimRad),
     )
-    const desiredTarget = new THREE.Vector3(cx, 1.8, cz + 4.8)
+    const desiredTarget = new THREE.Vector3(cx + 0.8, 1.8, cz + 0.6)
 
     this.activeCamera = this.perspectiveCamera
     this.controls.object = this.perspectiveCamera
@@ -416,7 +425,7 @@ export class WarehouseSceneController {
     if (this.currentTopology) {
       const lenM = this.currentTopology.totalLengthXMm / 1000
       const depthM = this.currentTopology.totalDepthZMm / 1000
-      const halfH = Math.max(depthM * 0.82, (lenM * 0.62) / Math.max(0.5, aspect))
+      const halfH = Math.max(depthM * 0.86, (lenM * 0.62) / Math.max(0.5, aspect))
       const halfW = halfH * aspect
       this.orthoCamera.left = -halfW
       this.orthoCamera.right = halfW
@@ -550,6 +559,7 @@ export class WarehouseSceneController {
     this.yard?.dispose()
     this.shell?.dispose()
     this.interior?.dispose()
+    this.envRenderTarget.dispose()
     this.renderer.dispose()
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement)

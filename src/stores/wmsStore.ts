@@ -123,6 +123,7 @@ export const useWmsStore = defineStore('wms', () => {
   const analyticsDrawerOpen = ref<boolean>(false)
   const algorithmModalOpen = ref<boolean>(false)
   const commandPaletteOpen = ref<boolean>(false)
+  const orderPoolOpen = ref<boolean>(false)
   const lastSavedAtIso = ref<string | null>(null)
   const restoredFromArchive = ref<boolean>(false)
   const statusToast = ref<string | null>(null)
@@ -548,6 +549,14 @@ export const useWmsStore = defineStore('wms', () => {
     commandPaletteOpen.value = open
   }
 
+  function setOrderPoolOpen(open: boolean): void {
+    orderPoolOpen.value = open
+  }
+
+  function toggleOrderPool(): void {
+    orderPoolOpen.value = !orderPoolOpen.value
+  }
+
   async function drillDownToHub(hubId: string): Promise<void> {
     if (!HUB_MAP.has(hubId)) {
       return
@@ -561,6 +570,7 @@ export const useWmsStore = defineStore('wms', () => {
   function returnToRegionControlTower(): void {
     selectedSlotId.value = null
     selectedSlotScreenPos.value = null
+    orderPoolOpen.value = false
     selectedHubId.value = activeHubId.value
     viewLevel.value = 'L1_REGION'
   }
@@ -836,6 +846,7 @@ export const useWmsStore = defineStore('wms', () => {
     analyticsDrawerOpen,
     algorithmModalOpen,
     commandPaletteOpen,
+    orderPoolOpen,
     lastSavedAtIso,
     restoredFromArchive,
     statusToast,
@@ -890,6 +901,8 @@ export const useWmsStore = defineStore('wms', () => {
     toggleAnalyticsDrawer,
     setAlgorithmModalOpen,
     setCommandPaletteOpen,
+    setOrderPoolOpen,
+    toggleOrderPool,
     notifyToast,
     setActiveHub,
     setScenarioPreset,

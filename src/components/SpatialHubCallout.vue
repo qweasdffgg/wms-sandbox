@@ -44,21 +44,21 @@ const loadBadge = computed<{ text: string; cls: string; barColor: string }>(() =
   if (status === 'critical') {
     return {
       text: '满载预警',
-      cls: 'border-[#FF4D00]/55 bg-[#FF4D00]/15 text-[#FF4D00]',
-      barColor: '#FF4D00',
+      cls: 'border-rose-500/45 bg-rose-500/12 text-rose-400',
+      barColor: '#EF4444',
     }
   }
   if (status === 'busy') {
     return {
       text: '高负载',
-      cls: 'border-amber-500/50 bg-amber-500/15 text-amber-400',
+      cls: 'border-amber-500/45 bg-amber-500/12 text-[#F59E0B]',
       barColor: '#F59E0B',
     }
   }
   return {
     text: '健康运行',
-    cls: 'border-[#00E599]/45 bg-[#00E599]/15 text-[#00E599]',
-    barColor: '#00E599',
+    cls: 'border-emerald-500/40 bg-emerald-500/12 text-[#10B981]',
+    barColor: '#10B981',
   }
 })
 
@@ -82,9 +82,9 @@ const layout = computed(() => {
   const rawTop = pos.y - CARD_HEIGHT * 0.42
 
   const cardLeft = Math.max(MARGIN, Math.min(props.viewportWidth - CARD_WIDTH - MARGIN, rawLeft))
-  // Strict safe zone below TopHudBar (116px) and above CommandDock (122px)
-  const topSafe = 116
-  const bottomSafe = Math.max(topSafe, props.viewportHeight - CARD_HEIGHT - 122)
+  // Strict safe zone below single-row TopHudBar (44px) and above CommandDock (48px)
+  const topSafe = 72
+  const bottomSafe = Math.max(topSafe, props.viewportHeight - CARD_HEIGHT - 84)
   const cardTop = Math.max(topSafe, Math.min(bottomSafe, rawTop))
 
   const attachX = placeRight ? cardLeft : cardLeft + CARD_WIDTH
@@ -121,52 +121,52 @@ const polylinePoints = computed<string>(() => {
       <polyline
         :points="polylinePoints"
         fill="none"
-        :stroke="loadBadge.barColor"
+        stroke="#38BDF8"
         stroke-width="1"
-        stroke-opacity="0.92"
+        stroke-opacity="0.78"
       />
       <circle
         :cx="layout.anchorX"
         :cy="layout.anchorY"
         r="7"
         fill="none"
-        :stroke="loadBadge.barColor"
+        stroke="#38BDF8"
         stroke-width="1"
-        stroke-opacity="0.6"
+        stroke-opacity="0.55"
       />
-      <circle :cx="layout.anchorX" :cy="layout.anchorY" r="2.8" fill="#FF4D00" />
-      <circle :cx="layout.attachX" :cy="layout.attachY" r="2.2" :fill="loadBadge.barColor" />
+      <circle :cx="layout.anchorX" :cy="layout.anchorY" r="2.8" :fill="loadBadge.barColor" />
+      <circle :cx="layout.attachX" :cy="layout.attachY" r="2.2" fill="#38BDF8" />
     </svg>
 
     <!-- Floating Frosted Hub Telemetry & Drill-Down Card -->
     <aside
-      class="hud-surface pointer-events-auto fixed w-[304px] rounded-md p-3.5 shadow-2xl"
+      class="hud-surface pointer-events-auto fixed w-[304px] rounded-xl p-3.5"
       :style="{
         left: `${layout.cardLeft}px`,
         top: `${layout.cardTop}px`,
       }"
     >
       <!-- Header -->
-      <div class="flex items-start justify-between gap-2 border-b border-white/10 pb-2">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-400/15 pb-2">
         <div>
           <div class="flex items-center gap-2">
-            <span class="text-sm font-semibold text-[#E5E7EB]">
+            <span class="text-sm font-semibold text-[#F1F5F9]">
               {{ store.selectedHubConfig.name }}
             </span>
-            <span class="font-numeric text-[11px] font-medium text-white/45">
+            <span class="font-numeric text-[11px] font-medium text-[#64748B]">
               / {{ store.selectedHubConfig.hubId }}
             </span>
           </div>
           <div class="font-numeric mt-1 flex items-center gap-2 text-[10px]">
-            <span class="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-white/80">
+            <span class="rounded border border-slate-400/20 bg-slate-800/50 px-1.5 py-0.5 text-[#CBD5E1]">
               {{ store.selectedHubConfig.tier }}
             </span>
-            <span class="text-white/60">
+            <span class="text-[#94A3B8]">
               {{ store.selectedHubConfig.rackSpec.aisleCount }}×{{
                 store.selectedHubConfig.rackSpec.baysPerSide
               }}×{{ store.selectedHubConfig.rackSpec.levelCount }} / {{ totalSlots }} 库位
             </span>
-            <span class="rounded border px-1.5 py-0.5 font-semibold" :class="loadBadge.cls">
+            <span class="rounded border px-1.5 py-0.5 font-medium" :class="loadBadge.cls">
               {{ loadBadge.text }}
             </span>
           </div>
@@ -174,7 +174,7 @@ const polylinePoints = computed<string>(() => {
 
         <button
           type="button"
-          class="cursor-pointer rounded border border-white/10 p-1 text-white/50 transition-colors hover:border-white/25 hover:text-white"
+          class="cursor-pointer rounded-md border border-slate-400/15 p-1 text-[#94A3B8] transition-colors hover:border-slate-400/35 hover:text-[#F1F5F9]"
           title="关闭浮窗"
           @click="store.selectHub(null)"
         >
@@ -185,15 +185,15 @@ const polylinePoints = computed<string>(() => {
       <!-- Utilization Progress Bar -->
       <div class="mt-2.5">
         <div class="font-numeric mb-1 flex items-center justify-between text-[11px]">
-          <span class="flex items-center gap-1 text-white/55">
+          <span class="flex items-center gap-1 text-[#94A3B8]">
             <Box class="h-3 w-3" />
             实时立体库容率
           </span>
-          <span class="font-semibold text-[#E5E7EB]">
+          <span class="font-semibold text-[#F1F5F9]">
             {{ (utilRatio * 100).toFixed(1) }}%
           </span>
         </div>
-        <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+        <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/80">
           <div
             class="h-full transition-all duration-300"
             :style="{
@@ -206,32 +206,32 @@ const polylinePoints = computed<string>(() => {
 
       <!-- Compact 3-Metric Row -->
       <div class="font-numeric mt-2.5 grid grid-cols-3 gap-1.5">
-        <div class="rounded border border-white/[0.08] bg-[#0B0C0E]/75 px-2 py-1.5">
-          <div class="flex items-center gap-1 text-[9px] text-white/45">
+        <div class="rounded-md border border-slate-400/15 bg-slate-950/55 px-2 py-1.5">
+          <div class="flex items-center gap-1 text-[9px] text-[#64748B]">
             <ClipboardList class="h-2.5 w-2.5" />
             待处理订单
           </div>
-          <div class="mt-0.5 text-xs font-semibold text-[#E5E7EB]">
+          <div class="mt-0.5 text-xs font-semibold text-[#F1F5F9]">
             {{ store.selectedHubTelemetry?.pendingOrderCount ?? 0 }}
           </div>
         </div>
 
-        <div class="rounded border border-white/[0.08] bg-[#0B0C0E]/75 px-2 py-1.5">
-          <div class="flex items-center gap-1 text-[9px] text-white/45">
-            <CheckCircle2 class="h-2.5 w-2.5 text-[#00E599]" />
+        <div class="rounded-md border border-slate-400/15 bg-slate-950/55 px-2 py-1.5">
+          <div class="flex items-center gap-1 text-[9px] text-[#64748B]">
+            <CheckCircle2 class="h-2.5 w-2.5 text-[#10B981]" />
             SLA 达成率
           </div>
-          <div class="mt-0.5 text-xs font-semibold text-[#00E599]">
+          <div class="mt-0.5 text-xs font-semibold text-[#10B981]">
             {{ ((store.selectedHubTelemetry?.slaComplianceRate ?? 1) * 100).toFixed(1) }}%
           </div>
         </div>
 
-        <div class="rounded border border-white/[0.08] bg-[#0B0C0E]/75 px-2 py-1.5">
-          <div class="flex items-center gap-1 text-[9px] text-white/45">
-            <Truck class="h-2.5 w-2.5 text-[#FF4D00]" />
+        <div class="rounded-md border border-slate-400/15 bg-slate-950/55 px-2 py-1.5">
+          <div class="flex items-center gap-1 text-[9px] text-[#64748B]">
+            <Truck class="h-2.5 w-2.5 text-[#F59E0B]" />
             在途调拨
           </div>
-          <div class="mt-0.5 text-xs font-semibold text-[#E5E7EB]">
+          <div class="mt-0.5 text-xs font-semibold text-[#F1F5F9]">
             {{
               (store.selectedHubTelemetry?.inTransitInboundCount ?? 0) +
               (store.selectedHubTelemetry?.inTransitOutboundCount ?? 0)
@@ -240,10 +240,10 @@ const polylinePoints = computed<string>(() => {
         </div>
       </div>
 
-      <!-- Primary L1 -> L2 Cinematic FlyTo & Drill-Down Button -->
+      <!-- Primary L1 -> L2 Cinematic FlyTo & Drill-Down Button (Glazed Deep Blue CTA) -->
       <button
         type="button"
-        class="font-numeric mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded border border-[#00E599]/65 bg-[#00E599]/15 px-3 py-2 text-xs font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
+        class="hud-cta-blue font-numeric mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-all"
         @click="emit('flyAndDrillDown', store.selectedHubConfig.hubId)"
       >
         <span>飞往并下钻 3D 仓内</span>

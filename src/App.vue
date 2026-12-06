@@ -203,7 +203,9 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
     !store.algorithmModalOpen &&
     !store.analyticsDrawerOpen
   ) {
-    if (selectedVehicle.value) {
+    if (store.orderPoolOpen) {
+      store.setOrderPoolOpen(false)
+    } else if (selectedVehicle.value) {
       selectedVehicle.value = null
       selectedVehiclePos.value = null
     } else if (store.selectedSlotId) {
@@ -345,7 +347,7 @@ onUnmounted(() => {
 
 <template>
   <main
-    class="relative h-screen w-screen overflow-hidden bg-[#0B0C0E] text-[#E5E7EB]"
+    class="relative h-screen w-screen overflow-hidden bg-[#0E1624] text-[#F1F5F9]"
     @dragover.prevent="isDraggingJson = true"
     @dragleave.self="isDraggingJson = false"
     @drop.prevent="onDropSnapshot"
@@ -398,54 +400,54 @@ onUnmounted(() => {
     <!-- L1 Moving Fleet Vehicle Telemetry Popover (On Truck Click) -->
     <aside
       v-if="store.viewLevel === 'L1_REGION' && selectedVehicle && selectedVehiclePos"
-      class="hud-surface font-numeric fixed z-30 w-[260px] rounded-md border-[#00E599]/45 p-3 text-[11px] shadow-2xl"
+      class="hud-surface font-numeric fixed z-30 w-[260px] rounded-xl p-3 text-[11px]"
       :style="{
         left: `${Math.max(24, Math.min(viewportWidth - 284, selectedVehiclePos.x + 18))}px`,
-        top: `${Math.max(82, Math.min(viewportHeight - 190, selectedVehiclePos.y - 24))}px`,
+        top: `${Math.max(72, Math.min(viewportHeight - 190, selectedVehiclePos.y - 24))}px`,
       }"
     >
-      <div class="flex items-center justify-between border-b border-white/10 pb-1.5">
-        <span class="flex items-center gap-1.5 font-semibold text-[#E5E7EB]">
+      <div class="flex items-center justify-between border-b border-slate-400/15 pb-1.5">
+        <span class="flex items-center gap-1.5 font-semibold text-[#F1F5F9]">
           <Truck
             class="h-3.5 w-3.5"
             :class="
               selectedVehicle.kind === 'urgent-support'
-                ? 'text-[#FF4D00]'
+                ? 'text-[#F59E0B]'
                 : selectedVehicle.kind === 'urban-delivery'
                   ? 'text-[#38BDF8]'
-                  : 'text-[#00E599]'
+                  : 'text-[#10B981]'
             "
           />
           {{ selectedVehicle.vehicleId }}
         </span>
         <button
           type="button"
-          class="cursor-pointer text-white/45 hover:text-white"
+          class="cursor-pointer text-[#64748B] hover:text-[#F1F5F9]"
           @click="selectedVehicle = null"
         >
           <X class="h-3.5 w-3.5" />
         </button>
       </div>
-      <div class="mt-2 space-y-1 text-white/75">
-        <div class="font-sans text-xs font-medium text-[#E5E7EB]">
+      <div class="mt-2 space-y-1 text-[#CBD5E1]">
+        <div class="font-sans text-xs font-medium text-[#F1F5F9]">
           {{ selectedVehicle.routeName }}
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-white/45">起运枢纽</span>
+          <span class="text-[#64748B]">起运枢纽</span>
           <span>{{ selectedVehicle.fromHubId }}</span>
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-white/45">目的地</span>
-          <span class="max-w-[155px] truncate font-sans text-[#00E599]">
+          <span class="text-[#64748B]">目的地</span>
+          <span class="max-w-[155px] truncate font-sans text-[#38BDF8]">
             {{ selectedVehicle.destination }}
           </span>
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-white/45">在途货量</span>
-          <span class="font-semibold text-[#E5E7EB]">{{ selectedVehicle.quantity }} 件/托</span>
+          <span class="text-[#64748B]">在途货量</span>
+          <span class="font-semibold text-[#F1F5F9]">{{ selectedVehicle.quantity }} 件/托</span>
         </div>
         <div class="flex items-center justify-between">
-          <span class="flex items-center gap-1 text-white/45">
+          <span class="flex items-center gap-1 text-[#64748B]">
             <Navigation class="h-3 w-3" />
             巡航时速
           </span>
@@ -479,27 +481,27 @@ onUnmounted(() => {
     <!-- Drag-and-Drop Snapshot Overlay Feedback -->
     <div
       v-if="isDraggingJson"
-      class="pointer-events-none fixed inset-6 z-50 flex items-center justify-center rounded-md border-2 border-dashed border-[#00E599] bg-[#0B0C0E]/80 backdrop-blur-sm"
+      class="pointer-events-none fixed inset-6 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-[#38BDF8] bg-[#0D131F]/85 backdrop-blur-sm"
     >
       <div class="font-numeric text-center">
-        <p class="text-sm font-semibold tracking-wider text-[#00E599]">
+        <p class="text-sm font-semibold tracking-wider text-[#38BDF8]">
           松手即可导入 wms-snapshot-v1.json 快照
         </p>
-        <p class="mt-1 text-xs text-white/55">
+        <p class="mt-1 text-xs text-[#94A3B8]">
           将完整恢复全网 5 仓库存、PRNG 状态、活跃波次与 KPI 现场
         </p>
       </div>
     </div>
 
-    <!-- L2 Semantic Overlay Legend Pill (Visible in ABC Heatmap & Weight Load modes) -->
+    <!-- L2 Semantic Overlay Legend Pill (Top-left below Left Capsule: zero collision with CommandDock or Re-Slotting Pill) -->
     <div
       v-if="store.viewLevel === 'L2_WAREHOUSE' && store.overlayMode !== 'occupancy'"
-      class="hud-surface font-numeric pointer-events-none fixed bottom-24 left-6 z-30 flex items-center gap-3 rounded-md border-white/15 px-3 py-1.5 text-[10px] text-white/80 shadow-xl"
+      class="hud-surface font-numeric pointer-events-none fixed left-5 top-[68px] z-30 flex items-center gap-3 rounded-lg px-3 py-1.5 text-[10px] text-[#CBD5E1]"
     >
       <template v-if="store.overlayMode === 'abc-heatmap'">
-        <span class="font-semibold text-white/55">ABC 周转热度</span>
+        <span class="font-semibold text-[#94A3B8]">ABC 周转热度</span>
         <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#FF5A1F]" />
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#D97706]" />
           A 类高频爆品
         </span>
         <span class="flex items-center gap-1.5">
@@ -512,13 +514,13 @@ onUnmounted(() => {
         </span>
       </template>
       <template v-else>
-        <span class="font-semibold text-white/55">货位承重负荷</span>
+        <span class="font-semibold text-[#94A3B8]">货位承重负荷</span>
         <span class="flex items-center gap-1.5">
           <span class="h-2.5 w-2.5 rounded-xs bg-[#EF4444]" />
           &ge;80% 重载预警
         </span>
         <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#FF5A1F]" />
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#D97706]" />
           55–80%
         </span>
         <span class="flex items-center gap-1.5">
@@ -526,31 +528,31 @@ onUnmounted(() => {
           30–55%
         </span>
         <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#00E599]" />
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#10B981]" />
           &lt;30% 轻载
         </span>
       </template>
     </div>
 
-    <!-- Transient Precision Telemetry Toast (Bottom-right so it never collides with Overlay Legend or Re-Slotting Pill) -->
+    <!-- Transient Precision Telemetry Toast (Top-right below Right Capsule: never collides with CommandDock or Re-Slotting Pill) -->
     <div
       v-if="store.statusToast"
-      class="hud-surface font-numeric pointer-events-none fixed bottom-24 right-6 z-40 flex items-center gap-2 rounded border-[#00E599]/45 px-3 py-1.5 text-[11px] text-[#E5E7EB] shadow-2xl"
+      class="hud-surface font-numeric pointer-events-none fixed right-5 top-[68px] z-40 flex items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] text-[#F1F5F9]"
     >
-      <span class="h-1.5 w-1.5 rounded-full bg-[#00E599]" />
+      <span class="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
       <span>{{ store.statusToast }}</span>
     </div>
 
     <!-- Desktop Widescreen Viewport Guard (< 1024px) -->
     <div
       v-if="viewportWidth < MIN_DESKTOP_VIEWPORT_PX"
-      class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0B0C0E]/95 p-8 text-center backdrop-blur-md"
+      class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0E1624]/95 p-8 text-center backdrop-blur-md"
     >
-      <div class="hud-surface max-w-md border-[#FF4D00]/45 px-6 py-5">
-        <p class="font-numeric text-xs uppercase tracking-[0.2em] text-[#FF4D00]">
+      <div class="hud-surface max-w-md rounded-xl px-6 py-5">
+        <p class="font-numeric text-xs uppercase tracking-[0.2em] text-[#38BDF8]">
           DESKTOP VIEWPORT REQUIRED // &lt; {{ MIN_DESKTOP_VIEWPORT_PX }}PX
         </p>
-        <p class="mt-2 text-sm text-[#E5E7EB]">
+        <p class="mt-2 text-sm text-[#F1F5F9]">
           wms-sandbox 面向桌面端宽屏（推荐 &ge; 1280px）全画布数字孪生工作台，请调宽浏览器窗口以获得完整 3D 交互体验。
         </p>
       </div>
