@@ -71,29 +71,41 @@ body,
 }
 
 /* L1 MapLibre Port Hub Pulsing Precision Markers */
+/* NOTE: Never override position: absolute on .maplibregl-marker! */
+.maplibregl-map {
+  width: 100%;
+  height: 100%;
+}
+
 @keyframes wms-hub-pulse {
   0% {
     transform: translate(-50%, -50%) scale(0.75);
     opacity: 0.85;
   }
   100% {
-    transform: translate(-50%, -50%) scale(2.25);
+    transform: translate(-50%, -50%) scale(2.35);
     opacity: 0;
   }
 }
 
 .wms-hub-marker {
-  position: relative;
+  width: 24px;
+  height: 24px;
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: center;
   cursor: pointer;
   user-select: none;
+  z-index: 4;
+}
+
+.wms-hub-marker.is-selected {
+  z-index: 6;
 }
 
 .wms-hub-marker-pulse {
   position: absolute;
-  top: 10px;
+  top: 50%;
   left: 50%;
   width: 24px;
   height: 24px;
@@ -128,16 +140,19 @@ body,
 
 .wms-hub-marker:hover .wms-hub-marker-core,
 .wms-hub-marker.is-selected .wms-hub-marker-core {
-  transform: scale(1.22);
+  transform: scale(1.24);
   box-shadow: 0 0 22px var(--hub-accent, #00e599);
 }
 
 .wms-hub-marker-label {
-  margin-top: 4px;
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
   padding: 2px 6px;
   border-radius: 3px;
-  background: rgba(11, 12, 14, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 12, 14, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   color: #e5e7eb;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -145,6 +160,7 @@ body,
   letter-spacing: 0.06em;
   white-space: nowrap;
   backdrop-filter: blur(6px);
+  pointer-events: none;
 }
 
 .maplibregl-ctrl-attrib {

@@ -1,5 +1,6 @@
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import {
   JAPAN_HIGHWAY_CORRIDORS,
   JAPAN_URBAN_BRANCHES,
@@ -12,16 +13,38 @@ import type { HubConfig } from '@/engine/types'
 import type { ScreenAnchorProjection } from '@/stores/wmsStore'
 import type { HubNetworkTelemetry, NetworkCrossHubArc } from '@/workers/protocol'
 
-const PRIMARY_STYLE_URL = 'https://tiles.openfreemap.org/styles/dark'
-const FALLBACK_STYLE_URL = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
+// Ensure MapLibre GL JS v6 resolves its standalone module worker reliably in both Vite dev & Cloudflare Pages prod
+maplibregl.setWorkerUrl(maplibreWorkerUrl)
+
+const CARTO_DARK_VECTOR_STYLE =
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
+const OPENFREEMAP_POSITRON_STYLE = 'https://tiles.openfreemap.org/styles/positron'
+const CARTO_DARK_RASTER_TILES =
+  'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'
 const TERRARIUM_DEM_TILE =
   'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 
+const STYLE_PROBE_TIMEOUT_MS = 5000
+
 const JAPAN_OVERVIEW_CAMERA = {
-  center: [137.45, 36.75] as [number, number],
-  zoom: 5.25,
-  pitch: 54,
-  bearing: -10,
+  center: [137.4, 37.6] as [number, number],
+  zoom: 5.1,
+  pitch: 38,
+  bearing: 0,
+}
+
+const TOKYO_BAY_CITY_CAMERA = {
+  center: [139.7745, 35.6192] as [number, number],
+  zoom: 13.8,
+  pitch: 60,
+  bearing: -20,
+}
+
+type BasemapTier = 'carto-dark-vector' | 'openfreemap-positron-dark' | 'carto-dark-raster'
+
+interface ResolvedBasemap {
+  readonly tier: BasemapTier
+  readonly style: string | maplibregl.StyleSpecification
 }
 
 export interface FleetVehicleTelemetry {
@@ -65,6 +88,90 @@ interface HubMarkerBinding {
   readonly marker: maplibregl.Marker
   readonly rootEl: HTMLDivElement
   readonly labelEl: HTMLDivElement
+}
+
+function buildDarkRasterFallbackStyle(): maplibregl.StyleSpecification {
+  return {
+    version: 8,
+    name: 'CARTO Dark Matter HD Raster Fallback',
+    sources: {
+      'carto-dark-raster': {
+        type: 'raster',
+        tiles: [CARTO_DARK_RASTER_TILES],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: '© OpenStreetMap contributors © CARTO',
+      },
+    },
+    layers: [
+      {
+        id: 'wms-bg-obsidian',
+        type: 'background',
+        paint: {
+          'background-color': '#0B0C0E',
+        },
+      },
+      {
+        id: 'wms-carto-dark-raster-layer',
+        type: 'raster',
+        source: 'carto-dark-raster',
+        paint: {
+          'raster-opacity': 1,
+          'raster-fade-duration': 200,
+        },
+      },
+    ],
+  }
+}
+
+async function probeStyleUrl(url: string, timeoutMs: number): Promise<boolean> {
+  const controller = new AbortController()
+  const timerId = window.setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      mode: 'cors',
+      cache: 'default',
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      return false
+    }
+    const contentType = res.headers.get('content-type') ?? ''
+    if (contentType.includes('json') || contentType.includes('text')) {
+      const text = await res.text()
+      return text.trim().startsWith('{') && text.includes('"layers"')
+    }
+    return true
+  } catch {
+    return false
+  } finally {
+    window.clearTimeout(timerId)
+  }
+}
+
+async function resolveBestBasemap(): Promise<ResolvedBasemap> {
+  // Tier 1: Native CARTO Dark Matter vector style (coastlines, highways, roads & buildings)
+  if (await probeStyleUrl(CARTO_DARK_VECTOR_STYLE, STYLE_PROBE_TIMEOUT_MS)) {
+    return {
+      tier: 'carto-dark-vector',
+      style: CARTO_DARK_VECTOR_STYLE,
+    }
+  }
+
+  // Tier 2: OpenFreeMap Positron vector style (restyled dark industrial in style.load)
+  if (await probeStyleUrl(OPENFREEMAP_POSITRON_STYLE, STYLE_PROBE_TIMEOUT_MS)) {
+    return {
+      tier: 'openfreemap-positron-dark',
+      style: OPENFREEMAP_POSITRON_STYLE,
+    }
+  }
+
+  // Tier 3: Guaranteed HD dark raster tile fallback (never black screen)
+  return {
+    tier: 'carto-dark-raster',
+    style: buildDarkRasterFallbackStyle(),
+  }
 }
 
 function createTruckArrowSprite(primaryHex: string, glowHex: string): ImageData {
@@ -113,22 +220,24 @@ function createTruckArrowSprite(primaryHex: string, glowHex: string): ImageData 
 
 /**
  * V2 L1 Real Japan 3D Control Tower powered by MapLibre GL JS:
- * - Zero-API-key dark basemap (OpenFreeMap dark -> Carto Dark Matter fallback)
- * - Real 3D Terrarium DEM elevation relief (Mt. Fuji, Japanese Alps, coastal plains)
+ * - Vite-bundled MapLibre v6 module worker (zero 404/504 worker failures)
+ * - Pre-probed 3-tier basemap resilience (CARTO Dark Vector -> OpenFreeMap Darkened -> CARTO Dark Raster)
  * - Real 3D extruded city buildings (fill-extrusion at zoom >= 11)
- * - Real Japanese expressways (Tomei, Meishin, Sanyo, Tohoku/Seikan) & urban branches
+ * - Error-isolated AWS Terrarium DEM elevation relief + hillshade
+ * - Real Japanese expressways (Tomei, Meishin, Sanyo, Tohoku/Seikan/Do-o) & urban delivery branches
  * - Live animated transport fleet with directional sprites, wake trails & click inspection
- * - Smooth flyTo dive into 3D port buildings before seamless handoff into L2 3D warehouse
  */
 export class RegionMapController {
-  private readonly map: maplibregl.Map
+  private readonly container: HTMLElement
   private readonly callbacks: RegionMapCallbacks
   private readonly hubs: readonly HubConfig[]
   private readonly hubById = new Map<string, HubConfig>()
   private readonly hubMarkers = new Map<string, HubMarkerBinding>()
 
+  private map: maplibregl.Map | null = null
+  private activeTier: BasemapTier = 'carto-dark-vector'
   private styleReady = false
-  private fallbackApplied = false
+  private rasterFallbackApplied = false
   private visible = true
   private disposed = false
   private isFlyingToHub = false
@@ -153,59 +262,96 @@ export class RegionMapController {
     hubs: readonly HubConfig[],
     callbacks: RegionMapCallbacks,
   ) {
+    this.container = container
     this.hubs = hubs
     this.callbacks = callbacks
     for (const h of hubs) {
       this.hubById.set(h.hubId, h)
     }
 
-    this.map = new maplibregl.Map({
-      container,
-      style: PRIMARY_STYLE_URL,
+    this.rebuildFleetUnits()
+    this.lastFrameTime = performance.now()
+    this.startAnimationLoop()
+    void this.initializeMap()
+  }
+
+  private async initializeMap(): Promise<void> {
+    const resolved = await resolveBestBasemap()
+    if (this.disposed) {
+      return
+    }
+    this.activeTier = resolved.tier
+    this.container.dataset.basemapTier = resolved.tier
+
+    const map = new maplibregl.Map({
+      container: this.container,
+      style: resolved.style,
       center: JAPAN_OVERVIEW_CAMERA.center,
       zoom: JAPAN_OVERVIEW_CAMERA.zoom,
       pitch: JAPAN_OVERVIEW_CAMERA.pitch,
       bearing: JAPAN_OVERVIEW_CAMERA.bearing,
       maxPitch: 72,
       minZoom: 4.1,
-      maxZoom: 17.5,
+      maxZoom: 17.8,
       attributionControl: { compact: true },
       canvasContextAttributes: {
         antialias: true,
         preserveDrawingBuffer: true,
       },
     })
+    this.map = map
 
-    // Graceful automatic style fallback if primary style host is unreachable
-    this.map.on('error', () => {
-      if (!this.styleReady && !this.fallbackApplied && !this.disposed) {
-        this.fallbackApplied = true
-        this.map.setStyle(FALLBACK_STYLE_URL)
+    // Error-isolated handler: never let DEM errors affect basemap; only downgrade to raster on fatal basemap load error
+    map.on('error', (event) => {
+      if (this.disposed) {
+        return
+      }
+      const raw = event as { sourceId?: string; error?: { message?: string } }
+      const sourceId = raw.sourceId ?? ''
+      const message = raw.error?.message ?? ''
+      if (
+        sourceId === 'dem' ||
+        message.includes('elevation-tiles-prod') ||
+        message.includes('terrarium')
+      ) {
+        return
+      }
+
+      if (!this.styleReady && !this.rasterFallbackApplied && this.activeTier !== 'carto-dark-raster') {
+        this.rasterFallbackApplied = true
+        this.activeTier = 'carto-dark-raster'
+        this.container.dataset.basemapTier = this.activeTier
+        map.setStyle(buildDarkRasterFallbackStyle())
       }
     })
 
-    this.map.on('style.load', () => {
+    map.on('style.load', () => {
       if (this.disposed) {
         return
       }
       this.styleReady = true
-      this.installTerrainAndBuildings()
-      this.installTransportLayers()
+      if (this.activeTier === 'openfreemap-positron-dark') {
+        this.applyDarkIndustrialTheme(map)
+      }
+      this.installTerrainAndBuildings(map)
+      this.installTransportLayers(map)
       this.rebuildFleetUnits()
       this.updateHighwayGeoJson()
       this.updateFleetGeoJson()
-    })
-
-    this.map.on('move', () => {
+      map.resize()
       this.emitProjections()
     })
 
-    this.map.on('click', (event: maplibregl.MapMouseEvent) => {
+    map.on('move', () => {
+      this.emitProjections()
+    })
+
+    map.on('click', (event: maplibregl.MapMouseEvent) => {
       if (!this.styleReady) {
         return
       }
-      const hits = this.map.queryRenderedFeatures(event.point, {
-        layers: this.map.getLayer('wms-fleet-trucks-symbol') ? ['wms-fleet-trucks-symbol'] : [],
+      const hits = map.queryRenderedFeatures(event.point, {
+        layers: map.getLayer('wms-fleet-trucks-symbol') ? ['wms-fleet-trucks-symbol'] : [],
       })
       if (hits.length > 0 && hits[0]?.properties?.vehicleId) {
         const vehicleId = String(hits[0].properties.vehicleId)
@@ -224,65 +370,133 @@ export class RegionMapController {
       }
     })
 
-    this.mountHubMarkers()
-    this.rebuildFleetUnits()
-    this.lastFrameTime = performance.now()
-    this.startAnimationLoop()
+    this.mountHubMarkers(map)
+    if (this.visible) {
+      map.resize()
+      requestAnimationFrame(() => {
+        if (!this.disposed && this.visible) {
+          map.resize()
+          this.emitProjections()
+        }
+      })
+    }
   }
 
-  private installTerrainAndBuildings(): void {
-    // 1. Free public AWS Terrarium DEM elevation terrain
-    if (!this.map.getSource('japan-terrarium-dem')) {
-      this.map.addSource('japan-terrarium-dem', {
-        type: 'raster-dem',
-        tiles: [TERRARIUM_DEM_TILE],
-        encoding: 'terrarium',
-        tileSize: 256,
-        maxzoom: 14,
-      })
+  /**
+   * Restyles OpenFreeMap Positron vector layers into dark obsidian industrial palette
+   * when Tier 2 fallback is active.
+   */
+  private applyDarkIndustrialTheme(map: maplibregl.Map): void {
+    const style = map.getStyle()
+    const layers = style?.layers ?? []
+    for (const layer of layers) {
+      const id = layer.id.toLowerCase()
+      try {
+        if (layer.type === 'background') {
+          map.setPaintProperty(layer.id, 'background-color', '#0B0E14')
+        } else if (layer.type === 'fill') {
+          if (id.includes('water')) {
+            map.setPaintProperty(layer.id, 'fill-color', '#080D16')
+          } else if (id.includes('park') || id.includes('wood') || id.includes('green')) {
+            map.setPaintProperty(layer.id, 'fill-color', '#10181C')
+          } else if (id.includes('building')) {
+            map.setPaintProperty(layer.id, 'fill-color', '#1A202B')
+          } else {
+            map.setPaintProperty(layer.id, 'fill-color', '#131720')
+          }
+        } else if (layer.type === 'line') {
+          if (id.includes('water')) {
+            map.setPaintProperty(layer.id, 'line-color', '#0E1929')
+          } else if (id.includes('motorway') || id.includes('trunk')) {
+            map.setPaintProperty(layer.id, 'line-color', '#334155')
+          } else if (id.includes('boundary')) {
+            map.setPaintProperty(layer.id, 'line-color', '#2B3548')
+          } else {
+            map.setPaintProperty(layer.id, 'line-color', '#212936')
+          }
+        } else if (layer.type === 'symbol') {
+          map.setPaintProperty(layer.id, 'text-color', '#9CA3AF')
+          map.setPaintProperty(layer.id, 'text-halo-color', '#0B0C0E')
+        }
+      } catch {
+        // Ignore immutable or non-applicable paint properties on individual layers
+      }
     }
+  }
 
-    try {
-      this.map.setTerrain({
-        source: 'japan-terrarium-dem',
-        exaggeration: 1.8,
-      })
-    } catch {
-      // Ignore if WebGL driver restricts float terrain textures
-    }
-
-    const style = this.map.getStyle()
+  private installTerrainAndBuildings(map: maplibregl.Map): void {
+    const style = map.getStyle()
     const layers = style?.layers ?? []
     const firstSymbolId = layers.find((l: maplibregl.LayerSpecification) => l.type === 'symbol')?.id
+    // Place mountain hillshade BELOW water/roads/buildings so ocean bays and urban streets are never veiled
+    const firstWaterId = layers.find(
+      (l: maplibregl.LayerSpecification) =>
+        l.id.toLowerCase().includes('water') ||
+        (l as { 'source-layer'?: string })['source-layer'] === 'water',
+    )?.id
 
-    // Subtle dark topographic hillshade to sculpt Mt. Fuji & Japanese Alps
-    if (!this.map.getLayer('wms-japan-hillshade')) {
-      try {
-        this.map.addLayer(
+    // 1. Error-isolated AWS Terrarium DEM elevation source + hillshade + 3D terrain relief
+    try {
+      if (!map.getSource('dem')) {
+        map.addSource('dem', {
+          type: 'raster-dem',
+          tiles: [TERRARIUM_DEM_TILE],
+          encoding: 'terrarium',
+          tileSize: 256,
+          maxzoom: 14,
+        })
+      }
+
+      if (!map.getLayer('wms-japan-hillshade')) {
+        map.addLayer(
           {
             id: 'wms-japan-hillshade',
             type: 'hillshade',
-            source: 'japan-terrarium-dem',
+            source: 'dem',
+            maxzoom: 12.2,
             paint: {
               'hillshade-shadow-color': '#05070B',
-              'hillshade-highlight-color': '#324056',
-              'hillshade-accent-color': '#1E293B',
-              'hillshade-exaggeration': 0.45,
+              'hillshade-highlight-color': '#384863',
+              'hillshade-accent-color': '#1F2A3C',
+              'hillshade-exaggeration': 0.52,
             },
           },
-          firstSymbolId,
+          firstWaterId ?? firstSymbolId,
         )
-      } catch {
-        // Non-fatal
+      }
+
+      map.setTerrain({
+        source: 'dem',
+        exaggeration: 1.6,
+      })
+    } catch {
+      // Silently isolate DEM errors so basemap always renders cleanly
+    }
+
+    // Subtle urban road legibility boost on CARTO Dark Matter so Tokyo Bay expressways & streets pop clearly
+    if (this.activeTier === 'carto-dark-vector') {
+      for (const layer of layers) {
+        if (layer.type !== 'line') continue
+        const id = layer.id.toLowerCase()
+        try {
+          if (id.includes('road_mot_fill') || id.includes('road_trunk_fill')) {
+            map.setPaintProperty(layer.id, 'line-color', '#475569')
+          } else if (id.includes('road_pri_fill') || id.includes('road_sec_fill')) {
+            map.setPaintProperty(layer.id, 'line-color', '#334155')
+          } else if (id.includes('road_minor_fill')) {
+            map.setPaintProperty(layer.id, 'line-color', '#243042')
+          }
+        } catch {
+          // Ignore non-applicable road layers
+        }
       }
     }
 
-    // 2. Real 3D extruded city buildings (visible at city/port zoom >= 11)
-    if (!this.map.getLayer('wms-3d-buildings') && style?.sources) {
+    // 2. Real 3D extruded city buildings (auto-detect vector building source in CARTO Protomaps / OpenFreeMap)
+    if (!map.getLayer('wms-3d-buildings') && style?.sources) {
       let buildingSourceId: string | null = null
       let buildingSourceLayer = 'building'
 
-      // Detect vector source carrying building footprints in OpenFreeMap or Carto styles
       for (const layer of layers) {
         const candidate = layer as {
           source?: string
@@ -291,7 +505,7 @@ export class RegionMapController {
         if (
           candidate.source &&
           candidate['source-layer'] &&
-          candidate['source-layer'].includes('building')
+          candidate['source-layer'].toLowerCase().includes('building')
         ) {
           buildingSourceId = candidate.source
           buildingSourceLayer = candidate['source-layer']
@@ -299,35 +513,33 @@ export class RegionMapController {
         }
       }
 
-      if (!buildingSourceId) {
-        for (const [srcId, srcSpec] of Object.entries(style.sources)) {
-          if ((srcSpec as { type?: string }).type === 'vector') {
-            buildingSourceId = srcId
-            break
-          }
-        }
-      }
-
       if (buildingSourceId) {
         try {
-          this.map.addLayer(
+          map.addLayer(
             {
               id: 'wms-3d-buildings',
               source: buildingSourceId,
               'source-layer': buildingSourceLayer,
               type: 'fill-extrusion',
               minzoom: 11,
+              filter: [
+                'all',
+                ['==', ['geometry-type'], 'Polygon'],
+                ['>=', ['coalesce', ['get', 'layer'], 0], 0],
+              ],
               paint: {
                 'fill-extrusion-color': [
                   'interpolate',
                   ['linear'],
-                  ['coalesce', ['get', 'render_height'], ['get', 'height'], 16],
+                  ['coalesce', ['get', 'render_height'], ['get', 'height'], 20],
                   0,
-                  '#171C24',
-                  40,
-                  '#232B3A',
-                  120,
-                  '#364359',
+                  '#242D3B',
+                  30,
+                  '#334155',
+                  75,
+                  '#475D7C',
+                  150,
+                  '#6480A8',
                 ],
                 'fill-extrusion-height': [
                   'interpolate',
@@ -336,7 +548,7 @@ export class RegionMapController {
                   11,
                   0,
                   12.2,
-                  ['coalesce', ['get', 'render_height'], ['get', 'height'], 18],
+                  ['coalesce', ['get', 'render_height'], ['get', 'height'], 20],
                 ],
                 'fill-extrusion-base': [
                   'coalesce',
@@ -344,37 +556,37 @@ export class RegionMapController {
                   ['get', 'min_height'],
                   0,
                 ],
-                'fill-extrusion-opacity': 0.88,
+                'fill-extrusion-opacity': 0.92,
                 'fill-extrusion-vertical-gradient': true,
               },
             },
             firstSymbolId,
           )
         } catch {
-          // Graceful skip if style lacks building vector tiles
+          // Graceful skip if style lacks vector building footprints
         }
       }
     }
   }
 
-  private installTransportLayers(): void {
+  private installTransportLayers(map: maplibregl.Map): void {
     // Register crisp directional truck arrow sprites
-    if (!this.map.hasImage('truck-mint')) {
-      this.map.addImage(
+    if (!map.hasImage('truck-mint')) {
+      map.addImage(
         'truck-mint',
         createTruckArrowSprite('#00E599', 'rgba(0, 229, 153, 0.52)'),
       )
     }
-    if (!this.map.hasImage('truck-orange')) {
-      this.map.addImage(
+    if (!map.hasImage('truck-orange')) {
+      map.addImage(
         'truck-orange',
         createTruckArrowSprite('#FF4D00', 'rgba(255, 77, 0, 0.58)'),
       )
     }
-    if (!this.map.hasImage('van-cyan')) {
-      this.map.addImage(
+    if (!map.hasImage('van-cyan')) {
+      map.addImage(
         'van-cyan',
-        createTruckArrowSprite('#38BDF8', 'rgba(56, 189, 248, 0.45)'),
+        createTruckArrowSprite('#38BDF8', 'rgba(56, 189, 248, 0.48)'),
       )
     }
 
@@ -388,31 +600,31 @@ export class RegionMapController {
       },
     }))
 
-    if (!this.map.getSource('wms-urban-branches')) {
-      this.map.addSource('wms-urban-branches', {
+    if (!map.getSource('wms-urban-branches')) {
+      map.addSource('wms-urban-branches', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: branchFeatures },
       })
-      this.map.addLayer({
+      map.addLayer({
         id: 'wms-urban-branches-line',
         type: 'line',
         source: 'wms-urban-branches',
         paint: {
           'line-color': '#38BDF8',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.0, 12, 2.6],
-          'line-opacity': 0.42,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.2, 12, 3.0],
+          'line-opacity': 0.52,
           'line-dasharray': [2, 2],
         },
       })
     }
 
     // 2. Real Japanese Expressways Glowing Trunk Source & Layers
-    if (!this.map.getSource('wms-highways')) {
-      this.map.addSource('wms-highways', {
+    if (!map.getSource('wms-highways')) {
+      map.addSource('wms-highways', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
       })
-      this.map.addLayer({
+      map.addLayer({
         id: 'wms-highways-glow',
         type: 'line',
         source: 'wms-highways',
@@ -425,12 +637,12 @@ export class RegionMapController {
             '#FF4D00',
             '#00E599',
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 6, 10, 12],
-          'line-opacity': 0.24,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 6.5, 10, 12],
+          'line-opacity': 0.28,
           'line-blur': 4,
         },
       })
-      this.map.addLayer({
+      map.addLayer({
         id: 'wms-highways-core',
         type: 'line',
         source: 'wms-highways',
@@ -443,19 +655,19 @@ export class RegionMapController {
             '#FF4D00',
             '#00E599',
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 2.0, 10, 3.6],
-          'line-opacity': 0.88,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 2.2, 10, 3.8],
+          'line-opacity': 0.92,
         },
       })
     }
 
     // 3. Moving Fleet Wake Trails Source & Layer
-    if (!this.map.getSource('wms-fleet-trails')) {
-      this.map.addSource('wms-fleet-trails', {
+    if (!map.getSource('wms-fleet-trails')) {
+      map.addSource('wms-fleet-trails', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
       })
-      this.map.addLayer({
+      map.addLayer({
         id: 'wms-fleet-trails-line',
         type: 'line',
         source: 'wms-fleet-trails',
@@ -470,19 +682,19 @@ export class RegionMapController {
             '#38BDF8',
             '#00E599',
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3.2, 12, 5.2],
-          'line-opacity': 0.72,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3.5, 12, 5.5],
+          'line-opacity': 0.78,
         },
       })
     }
 
     // 4. Moving Fleet Directional Truck Markers Source & Layer
-    if (!this.map.getSource('wms-fleet-trucks')) {
-      this.map.addSource('wms-fleet-trucks', {
+    if (!map.getSource('wms-fleet-trucks')) {
+      map.addSource('wms-fleet-trucks', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
       })
-      this.map.addLayer({
+      map.addLayer({
         id: 'wms-fleet-trucks-symbol',
         type: 'symbol',
         source: 'wms-fleet-trucks',
@@ -496,7 +708,7 @@ export class RegionMapController {
             'van-cyan',
             'truck-mint',
           ],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 4.5, 0.58, 10, 0.82, 14, 0.96],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 4.5, 0.62, 10, 0.85, 14, 1.0],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
           'icon-allow-overlap': true,
@@ -504,16 +716,16 @@ export class RegionMapController {
         },
       })
 
-      this.map.on('mouseenter', 'wms-fleet-trucks-symbol', () => {
-        this.map.getCanvas().style.cursor = 'pointer'
+      map.on('mouseenter', 'wms-fleet-trucks-symbol', () => {
+        map.getCanvas().style.cursor = 'pointer'
       })
-      this.map.on('mouseleave', 'wms-fleet-trucks-symbol', () => {
-        this.map.getCanvas().style.cursor = ''
+      map.on('mouseleave', 'wms-fleet-trucks-symbol', () => {
+        map.getCanvas().style.cursor = ''
       })
     }
   }
 
-  private mountHubMarkers(): void {
+  private mountHubMarkers(map: maplibregl.Map): void {
     for (const hub of this.hubs) {
       const rootEl = document.createElement('div')
       rootEl.className = 'wms-hub-marker'
@@ -548,13 +760,13 @@ export class RegionMapController {
         this.flyToHubAndDrillDown(hub.hubId)
       })
 
+      // MapLibre standard [lng, lat] with exact center anchor on the 24x24 beacon core
       const marker = new maplibregl.Marker({
         element: rootEl,
-        anchor: 'top',
-        offset: [0, -10],
+        anchor: 'center',
       })
         .setLngLat([hub.coordinates.lon, hub.coordinates.lat])
-        .addTo(this.map)
+        .addTo(map)
 
       this.hubMarkers.set(hub.hubId, { hub, marker, rootEl, labelEl })
     }
@@ -581,7 +793,7 @@ export class RegionMapController {
   }
 
   private updateHighwayGeoJson(): void {
-    if (!this.styleReady) {
+    if (!this.styleReady || !this.map) {
       return
     }
     const source = this.map.getSource('wms-highways') as maplibregl.GeoJSONSource | undefined
@@ -589,7 +801,6 @@ export class RegionMapController {
       return
     }
 
-    // Highlight highway corridors carrying urgent support or touching high-load hubs in international orange
     const urgentPairs = new Set<string>()
     for (const arc of this.activeArcs) {
       if (arc.kind === 'urgent-support') {
@@ -653,7 +864,12 @@ export class RegionMapController {
 
     // Ensure baseline trunk expressway fleet is visible even before transfers spawn
     if (units.length < 4) {
-      const defaults: readonly { from: string; to: string; kind: 'transfer' | 'urgent-support'; qty: number }[] = [
+      const defaults: readonly {
+        from: string
+        to: string
+        kind: 'transfer' | 'urgent-support'
+        qty: number
+      }[] = [
         { from: 'JP-TYO', to: 'JP-NGO', kind: 'transfer', qty: 36 },
         { from: 'JP-NGO', to: 'JP-OSA', kind: 'transfer', qty: 28 },
         { from: 'JP-OSA', to: 'JP-FUK', kind: 'transfer', qty: 24 },
@@ -702,7 +918,7 @@ export class RegionMapController {
   }
 
   private updateFleetGeoJson(): void {
-    if (!this.styleReady) {
+    if (!this.styleReady || !this.map) {
       return
     }
     const truckSrc = this.map.getSource('wms-fleet-trucks') as maplibregl.GeoJSONSource | undefined
@@ -769,7 +985,7 @@ export class RegionMapController {
   }
 
   private emitProjections(): void {
-    if (!this.visible || this.disposed) {
+    if (!this.visible || this.disposed || !this.map) {
       return
     }
 
@@ -789,6 +1005,9 @@ export class RegionMapController {
   }
 
   public projectHubToScreen(hubId: string): ScreenAnchorProjection | null {
+    if (!this.map) {
+      return null
+    }
     const hub = this.hubById.get(hubId)
     if (!hub) {
       return null
@@ -829,12 +1048,43 @@ export class RegionMapController {
     this.selectedVehicleId = null
     this.callbacks.onVehicleSelected(null, null)
     this.refreshMarkerStyles()
-    this.map.flyTo({
+    this.map?.flyTo({
       center: [hub.coordinates.lon, hub.coordinates.lat],
-      zoom: Math.max(this.map.getZoom(), 10.8),
-      pitch: 58,
+      zoom: Math.max(this.map.getZoom(), 11.4),
+      pitch: 56,
       bearing: -16,
       duration: 950,
+      essential: true,
+    })
+  }
+
+  public flyToJapanOverview(): void {
+    this.isFlyingToHub = false
+    this.selectedVehicleId = null
+    this.callbacks.onVehicleSelected(null, null)
+    this.map?.flyTo({
+      center: JAPAN_OVERVIEW_CAMERA.center,
+      zoom: JAPAN_OVERVIEW_CAMERA.zoom,
+      pitch: JAPAN_OVERVIEW_CAMERA.pitch,
+      bearing: JAPAN_OVERVIEW_CAMERA.bearing,
+      duration: 950,
+      essential: true,
+    })
+  }
+
+  public flyToTokyoBayCity(): void {
+    this.isFlyingToHub = false
+    this.selectedHubId = 'JP-TYO'
+    this.selectedVehicleId = null
+    this.callbacks.onVehicleSelected(null, null)
+    this.callbacks.onHubSelected('JP-TYO')
+    this.refreshMarkerStyles()
+    this.map?.flyTo({
+      center: TOKYO_BAY_CITY_CAMERA.center,
+      zoom: TOKYO_BAY_CITY_CAMERA.zoom,
+      pitch: TOKYO_BAY_CITY_CAMERA.pitch,
+      bearing: TOKYO_BAY_CITY_CAMERA.bearing,
+      duration: 1200,
       essential: true,
     })
   }
@@ -848,6 +1098,11 @@ export class RegionMapController {
     if (!hub || this.isFlyingToHub) {
       return
     }
+    if (!this.map) {
+      this.callbacks.onHubDrillDown(hubId)
+      return
+    }
+
     this.isFlyingToHub = true
     this.selectedHubId = null
     this.selectedVehicleId = null
@@ -863,41 +1118,40 @@ export class RegionMapController {
     }
 
     this.map.once('moveend', finishDive)
-    // Fallback safety timer in case user interrupts camera or map is already zoomed in
     window.setTimeout(finishDive, 1750)
 
     this.map.flyTo({
       center: [hub.coordinates.lon, hub.coordinates.lat],
-      zoom: 14.8,
+      zoom: 14.5,
       pitch: 62,
-      bearing: -24,
-      duration: 1550,
+      bearing: -22,
+      duration: 1500,
       essential: true,
     })
   }
 
   public resetOverviewCamera(): void {
-    this.isFlyingToHub = false
-    this.map.flyTo({
-      center: JAPAN_OVERVIEW_CAMERA.center,
-      zoom: JAPAN_OVERVIEW_CAMERA.zoom,
-      pitch: JAPAN_OVERVIEW_CAMERA.pitch,
-      bearing: JAPAN_OVERVIEW_CAMERA.bearing,
-      duration: 900,
-      essential: true,
-    })
+    this.flyToJapanOverview()
   }
 
   public setVisible(isVisible: boolean): void {
     this.visible = isVisible
-    if (isVisible && !this.disposed) {
+    if (isVisible && !this.disposed && this.map) {
       this.map.resize()
       this.lastFrameTime = performance.now()
-      this.emitProjections()
+      requestAnimationFrame(() => {
+        if (!this.disposed && this.visible && this.map) {
+          this.map.resize()
+          this.emitProjections()
+        }
+      })
     }
   }
 
   public capturePngDataUrl(): string {
+    if (!this.map) {
+      return ''
+    }
     this.map.triggerRepaint()
     return this.map.getCanvas().toDataURL('image/png')
   }
@@ -952,6 +1206,7 @@ export class RegionMapController {
       binding.marker.remove()
     }
     this.hubMarkers.clear()
-    this.map.remove()
+    this.map?.remove()
+    this.map = null
   }
 }

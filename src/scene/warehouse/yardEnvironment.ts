@@ -53,99 +53,92 @@ function buildDetailedSemiTruck(
     wheel: THREE.CylinderGeometry
   },
   sharedMats: {
-    darkChassis: THREE.MeshStandardMaterial
+    body: THREE.MeshStandardMaterial
     rubber: THREE.MeshStandardMaterial
     glass: THREE.MeshStandardMaterial
-    headlight: THREE.MeshBasicMaterial
-    taillight: THREE.MeshBasicMaterial
+    lights: THREE.MeshBasicMaterial
   },
-  disposables: Array<{ dispose(): void }>,
 ): THREE.Group {
   const truck = new THREE.Group()
-
-  const trailerMat = new THREE.MeshStandardMaterial({
-    color: trailerColorHex,
-    roughness: 0.46,
-    metalness: 0.24,
-  })
-  const stripeMat = new THREE.MeshStandardMaterial({
-    color: stripeColorHex,
-    roughness: 0.35,
-    metalness: 0.3,
-  })
-  const cabMat = new THREE.MeshStandardMaterial({
-    color: cabColorHex,
-    roughness: 0.38,
-    metalness: 0.45,
-  })
-  disposables.push(trailerMat, stripeMat, cabMat)
+  const dummy = new THREE.Object3D()
+  const color = new THREE.Color()
 
   // Local orientation: +X is FORWARD (tractor cab nose), -X is REAR (trailer dock doors)
-  // 40ft Corrugated Box Trailer (length 9.4m, height 2.75m, width 2.48m)
-  const trailer = new THREE.Mesh(sharedGeos.box, trailerMat)
-  trailer.scale.set(9.4, 2.75, 2.48)
-  trailer.position.set(-1.3, 2.45, 0)
-  trailer.castShadow = true
-  trailer.receiveShadow = true
-  truck.add(trailer)
+  // 1. Batched structural body (trailer + company livery stripe + chassis + tractor cab + aero fairing) -> 1 DrawCall!
+  const bodyParts: readonly {
+    px: number
+    py: number
+    pz: number
+    sx: number
+    sy: number
+    sz: number
+    hex: number
+  }[] = [
+    { px: -1.3, py: 2.45, pz: 0, sx: 9.4, sy: 2.75, sz: 2.48, hex: trailerColorHex },
+    { px: -1.3, py: 2.55, pz: 0, sx: 9.44, sy: 0.28, sz: 2.52, hex: stripeColorHex },
+    { px: -0.2, py: 0.88, pz: 0, sx: 11.6, sy: 0.38, sz: 2.05, hex: 0x1a1f28 },
+    { px: 4.85, py: 2.15, pz: 0, sx: 2.35, sy: 2.45, sz: 2.38, hex: cabColorHex },
+    { px: 4.5, py: 3.6, pz: 0, sx: 1.5, sy: 0.55, sz: 2.2, hex: cabColorHex },
+  ]
+  const bodyInst = new THREE.InstancedMesh(sharedGeos.box, sharedMats.body, bodyParts.length)
+  bodyInst.castShadow = true
+  bodyInst.receiveShadow = true
+  for (let i = 0; i < bodyParts.length; i += 1) {
+    const p = bodyParts[i]!
+    dummy.position.set(p.px, p.py, p.pz)
+    dummy.scale.set(p.sx, p.sy, p.sz)
+    dummy.updateMatrix()
+    bodyInst.setMatrixAt(i, dummy.matrix)
+    color.setHex(p.hex)
+    bodyInst.setColorAt(i, color)
+  }
+  bodyInst.instanceMatrix.needsUpdate = true
+  if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true
+  truck.add(bodyInst)
 
-  // Signature company livery accent stripe along trailer flanks
-  const stripe = new THREE.Mesh(sharedGeos.box, stripeMat)
-  stripe.scale.set(9.44, 0.28, 2.52)
-  stripe.position.set(-1.3, 2.55, 0)
-  truck.add(stripe)
-
-  // Heavy steel chassis rail + under-run guards
-  const chassis = new THREE.Mesh(sharedGeos.box, sharedMats.darkChassis)
-  chassis.scale.set(11.6, 0.38, 2.05)
-  chassis.position.set(-0.2, 0.88, 0)
-  chassis.castShadow = true
-  truck.add(chassis)
-
-  // Tractor cab (Japanese flat-nose forward-control heavy truck silhouette)
-  const cab = new THREE.Mesh(sharedGeos.box, cabMat)
-  cab.scale.set(2.35, 2.45, 2.38)
-  cab.position.set(4.85, 2.15, 0)
-  cab.castShadow = true
-  cab.receiveShadow = true
-  truck.add(cab)
-
-  // Wind deflector aero fairing atop cab
-  const fairing = new THREE.Mesh(sharedGeos.box, cabMat)
-  fairing.scale.set(1.5, 0.55, 2.2)
-  fairing.position.set(4.5, 3.6, 0)
-  truck.add(fairing)
-
-  // Dark tinted panoramic windshield
+  // 2. Dark tinted panoramic windshield -> 1 DrawCall
   const windshield = new THREE.Mesh(sharedGeos.box, sharedMats.glass)
   windshield.scale.set(0.16, 0.92, 2.18)
   windshield.position.set(5.98, 2.55, 0)
   truck.add(windshield)
 
-  // Glowing LED Headlights (front +X)
-  for (const dz of [-0.82, 0.82]) {
-    const hl = new THREE.Mesh(sharedGeos.box, sharedMats.headlight)
-    hl.scale.set(0.12, 0.24, 0.38)
-    hl.position.set(6.04, 1.32, dz)
-    truck.add(hl)
-
-    // Glowing Red Taillights (rear -X)
-    const tl = new THREE.Mesh(sharedGeos.box, sharedMats.taillight)
-    tl.scale.set(0.1, 0.22, 0.36)
-    tl.position.set(-6.02, 1.12, dz)
-    truck.add(tl)
+  // 3. Glowing LED Headlights (+X) & Red Taillights (-X) batched -> 1 DrawCall!
+  const lightsInst = new THREE.InstancedMesh(sharedGeos.box, sharedMats.lights, 4)
+  const lightSpecs: readonly { px: number; py: number; pz: number; sx: number; sy: number; sz: number; hex: number }[] = [
+    { px: 6.04, py: 1.32, pz: -0.82, sx: 0.12, sy: 0.24, sz: 0.38, hex: 0xfef08a },
+    { px: 6.04, py: 1.32, pz: 0.82, sx: 0.12, sy: 0.24, sz: 0.38, hex: 0xfef08a },
+    { px: -6.02, py: 1.12, pz: -0.82, sx: 0.1, sy: 0.22, sz: 0.36, hex: 0xef4444 },
+    { px: -6.02, py: 1.12, pz: 0.82, sx: 0.1, sy: 0.22, sz: 0.36, hex: 0xef4444 },
+  ]
+  for (let i = 0; i < lightSpecs.length; i += 1) {
+    const l = lightSpecs[i]!
+    dummy.position.set(l.px, l.py, l.pz)
+    dummy.scale.set(l.sx, l.sy, l.sz)
+    dummy.updateMatrix()
+    lightsInst.setMatrixAt(i, dummy.matrix)
+    color.setHex(l.hex)
+    lightsInst.setColorAt(i, color)
   }
+  lightsInst.instanceMatrix.needsUpdate = true
+  if (lightsInst.instanceColor) lightsInst.instanceColor.needsUpdate = true
+  truck.add(lightsInst)
 
-  // 4 Axles (8 heavy rubber wheels rotated onto Z axle)
-  const axleOffsets = [-4.6, -3.3, 3.2, 5.1]
+  // 4. 4 Axles (8 heavy rubber wheels) batched into 1 InstancedMesh -> 1 DrawCall!
+  const axleOffsets = [-4.6, -3.3, 3.2, 5.1] as const
+  const wheelInst = new THREE.InstancedMesh(sharedGeos.wheel, sharedMats.rubber, axleOffsets.length * 2)
+  wheelInst.castShadow = true
+  let wIdx = 0
   for (const ax of axleOffsets) {
     for (const wz of [-1.14, 1.14]) {
-      const wheel = new THREE.Mesh(sharedGeos.wheel, sharedMats.rubber)
-      wheel.position.set(ax, 0.5, wz)
-      wheel.castShadow = true
-      truck.add(wheel)
+      dummy.position.set(ax, 0.5, wz)
+      dummy.scale.set(1, 1, 1)
+      dummy.updateMatrix()
+      wheelInst.setMatrixAt(wIdx, dummy.matrix)
+      wIdx += 1
     }
   }
+  wheelInst.instanceMatrix.needsUpdate = true
+  truck.add(wheelInst)
 
   return truck
 }
@@ -175,10 +168,10 @@ export class YardEnvironment {
     const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.32, 12)
     wheelGeo.rotateX(Math.PI / 2)
 
-    const darkChassisMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1f28,
-      roughness: 0.72,
-      metalness: 0.42,
+    const truckBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.44,
+      metalness: 0.28,
     })
     const rubberMat = new THREE.MeshStandardMaterial({
       color: 0x0e1116,
@@ -190,16 +183,14 @@ export class YardEnvironment {
       roughness: 0.14,
       metalness: 0.85,
     })
-    const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a })
-    const taillightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    const truckLightsMat = new THREE.MeshBasicMaterial({ color: 0xffffff })
     this.disposables.push(
       unitBoxGeo,
       wheelGeo,
-      darkChassisMat,
+      truckBodyMat,
       rubberMat,
       glassMat,
-      headlightMat,
-      taillightMat,
+      truckLightsMat,
     )
 
     // -----------------------------------------------------------------------
@@ -224,7 +215,7 @@ export class YardEnvironment {
     // -----------------------------------------------------------------------
     // 2. Dual-Lane Urban Arterial Asphalt Road along Near Perimeter (+Z)
     // -----------------------------------------------------------------------
-    const roadZ = depthM + 30
+    const roadZ = depthM + 16.5
     const roadLen = lenM + 260
     const roadTex = createArterialRoadTexture()
     const roadGeo = new THREE.PlaneGeometry(roadLen, 16)
@@ -437,11 +428,11 @@ export class YardEnvironment {
       infraBoxes.push({ cx, cy: 30.2, cz: craneZ + 1.2, sx: 6.4, sy: 9.6, sz: 1.2, colorHex: 0xb83804 })
     }
 
-    // Stacked 40ft intermodal shipping containers along staging perimeter
+    // Stacked 40ft intermodal shipping containers along North waterfront staging quay (-Z = -13.5m)
     const containerPalette = [0x1e3a5f, 0x2c3645, 0x9a3412, 0x115e59]
     for (let i = 0; i < 6; i += 1) {
       const cx = 6 + i * 11.8
-      const cz = depthM + 14.5
+      const cz = -13.5
       infraBoxes.push({
         cx,
         cy: 1.3,
@@ -490,20 +481,19 @@ export class YardEnvironment {
     // -----------------------------------------------------------------------
     const sharedGeos = { box: unitBoxGeo, wheel: wheelGeo }
     const sharedMats = {
-      darkChassis: darkChassisMat,
+      body: truckBodyMat,
       rubber: rubberMat,
       glass: glassMat,
-      headlight: headlightMat,
-      taillight: taillightMat,
+      lights: truckLightsMat,
     }
 
     const trafficSpecs: readonly { laneOffset: number; dir: 1 | -1; x0: number; speed: number; color: number; stripe: number }[] = [
-      { laneOffset: -3.2, dir: -1, x0: centerX + 75, speed: 12.5, color: 0xd8dee9, stripe: 0x00e599 },
-      { laneOffset: -3.2, dir: -1, x0: centerX - 15, speed: 11.0, color: 0x1e3a5f, stripe: 0x38bdf8 },
-      { laneOffset: -3.2, dir: -1, x0: centerX - 95, speed: 13.2, color: 0xcbd5e1, stripe: 0xff4d00 },
-      { laneOffset: 3.2, dir: 1, x0: centerX - 85, speed: 11.8, color: 0xe2e8f0, stripe: 0xff4d00 },
-      { laneOffset: 3.2, dir: 1, x0: centerX + 5, speed: 12.8, color: 0x115e59, stripe: 0x00e599 },
-      { laneOffset: 3.2, dir: 1, x0: centerX + 85, speed: 10.6, color: 0xd8dee9, stripe: 0xf59e0b },
+      { laneOffset: -3.2, dir: -1, x0: centerX + 26, speed: 12.5, color: 0xd8dee9, stripe: 0x00e599 },
+      { laneOffset: -3.2, dir: -1, x0: centerX - 24, speed: 11.0, color: 0x1e3a5f, stripe: 0x38bdf8 },
+      { laneOffset: -3.2, dir: -1, x0: centerX - 88, speed: 13.2, color: 0xcbd5e1, stripe: 0xff4d00 },
+      { laneOffset: 3.2, dir: 1, x0: centerX - 48, speed: 11.8, color: 0xe2e8f0, stripe: 0xff4d00 },
+      { laneOffset: 3.2, dir: 1, x0: centerX + 8, speed: 12.8, color: 0x115e59, stripe: 0x00e599 },
+      { laneOffset: 3.2, dir: 1, x0: centerX + 76, speed: 10.6, color: 0xd8dee9, stripe: 0xf59e0b },
     ]
 
     for (const spec of trafficSpecs) {
@@ -513,7 +503,6 @@ export class YardEnvironment {
         0x2a3342,
         sharedGeos,
         sharedMats,
-        this.disposables,
       )
       truck.position.set(spec.x0, 0, roadZ + spec.laneOffset)
       truck.rotation.y = spec.dir === 1 ? 0 : Math.PI
@@ -552,7 +541,6 @@ export class YardEnvironment {
         0x252d3c,
         sharedGeos,
         sharedMats,
-        this.disposables,
       )
       // West trucks back trailer (-X) against dock at x=-3.6 -> cab faces West (-X, rotY = PI)
       // East trucks back trailer (-X) against dock at x=lenM+3.6 -> cab faces East (+X, rotY = 0)

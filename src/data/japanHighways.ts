@@ -23,10 +23,10 @@ export interface UrbanDeliveryBranch {
   readonly coordinates: readonly LngLatTuple[]
 }
 
-// 1. Tomei / Shin-Tomei Expressway (E1 / E1A): Tokyo Bay Oi Wharf <-> Nagoya Port
+// 1. Tomei / Shin-Tomei Expressway (E1 / E1A): Tokyo Bay CDC <-> Nagoya RDC
 const TOMEI_COORDS: readonly LngLatTuple[] = [
-  [139.7545, 35.6038], // Tokyo Bay Oi Wharf (JP-TYO)
-  [139.712, 35.622],
+  [139.7745, 35.6192], // Tokyo Bay CDC (JP-TYO)
+  [139.725, 35.622],
   [139.635, 35.591], // Tokyo IC
   [139.505, 35.524], // Yokohama-Machida
   [139.366, 35.432], // Atsugi
@@ -46,12 +46,12 @@ const TOMEI_COORDS: readonly LngLatTuple[] = [
   [137.185, 34.935], // Okazaki
   [137.115, 35.045], // Toyota
   [136.985, 35.072], // Nagoya Minami JCT
-  [136.8495, 35.0568], // Nagoya Port (JP-NGO)
+  [136.8816, 35.0850], // Nagoya RDC (JP-NGO)
 ]
 
-// 2. Meishin / Shin-Meishin Expressway (E1 / E1A): Nagoya Port <-> Osaka Nanko
+// 2. Meishin / Shin-Meishin Expressway (E1 / E1A): Nagoya RDC <-> Osaka Bay CDC
 const MEISHIN_COORDS: readonly LngLatTuple[] = [
-  [136.8495, 35.0568], // Nagoya Port (JP-NGO)
+  [136.8816, 35.0850], // Nagoya RDC (JP-NGO)
   [136.752, 35.042], // Yatomi
   [136.645, 35.012], // Kuwana
   [136.588, 34.972], // Yokkaichi JCT
@@ -63,12 +63,12 @@ const MEISHIN_COORDS: readonly LngLatTuple[] = [
   [135.635, 34.855], // Takatsuki
   [135.535, 34.805], // Suita JCT
   [135.485, 34.712], // Hanshin Loop
-  [135.4265, 34.6285], // Osaka Bay Nanko (JP-OSA)
+  [135.4150, 34.6360], // Osaka Bay CDC (JP-OSA)
 ]
 
-// 3. Sanyo Expressway + Kanmon Bridge (E2): Osaka Nanko <-> Fukuoka Hakata Port
+// 3. Sanyo Expressway + Kanmon Bridge (E2): Osaka Bay CDC <-> Fukuoka FDC
 const SANYO_COORDS: readonly LngLatTuple[] = [
-  [135.4265, 34.6285], // Osaka Bay Nanko (JP-OSA)
+  [135.4150, 34.6360], // Osaka Bay CDC (JP-OSA)
   [135.335, 34.725], // Nishinomiya
   [135.195, 34.772], // Kobe Kita
   [134.985, 34.785], // Miki
@@ -92,12 +92,12 @@ const SANYO_COORDS: readonly LngLatTuple[] = [
   [130.865, 33.868], // Kitakyushu Moji
   [130.655, 33.765], // Kurate / Wakamiya
   [130.488, 33.662], // Koga / Fukuoka IC
-  [130.4152, 33.6584], // Fukuoka Hakata Port (JP-FUK)
+  [130.4017, 33.6064], // Fukuoka FDC (JP-FUK)
 ]
 
-// 4. Tohoku Expressway + Seikan Corridor + Do-o Expressway (E4 / E5): Tokyo Bay <-> Sapporo Ishikari Bay
+// 4. Tohoku Expressway + Seikan Corridor + Do-o Expressway (E4 / E5): Tokyo Bay <-> Sapporo FDC
 const TOHOKU_HOKKAIDO_COORDS: readonly LngLatTuple[] = [
-  [139.7545, 35.6038], // Tokyo Bay Oi Wharf (JP-TYO)
+  [139.7745, 35.6192], // Tokyo Bay CDC (JP-TYO)
   [139.812, 35.728], // Shutoko Central Loop
   [139.735, 35.845], // Kawaguchi JCT
   [139.678, 36.058], // Kuki
@@ -127,9 +127,8 @@ const TOHOKU_HOKKAIDO_COORDS: readonly LngLatTuple[] = [
   [141.005, 42.385], // Muroran
   [141.485, 42.635], // Tomakomai
   [141.635, 42.825], // Chitose
-  [141.445, 43.058], // Sapporo Minami / Kitahiroshima
-  [141.368, 43.105], // Sapporo JCT
-  [141.3092, 43.1924], // Sapporo Ishikari Bay Port (JP-SPK)
+  [141.445, 43.025], // Kitahiroshima / Sapporo Minami
+  [141.3545, 43.0618], // Sapporo FDC (JP-SPK)
 ]
 
 // 5. Direct Tokyo <-> Osaka Tokaido Express Trunk (stitched Tomei + Meishin)
@@ -187,28 +186,43 @@ export const JAPAN_HIGHWAY_CORRIDORS: readonly HighwayCorridorRoute[] = [
 ]
 
 export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
-  // Tokyo Bay feeders
+  // Tokyo Bay feeders (visible at Tokyo Bay 3D City zoom 13.8)
   {
     id: 'URB-TYO-CBD',
     hubId: 'JP-TYO',
-    name: '东京湾→丸之内/涩谷 CBD 支线',
+    name: '东京湾→彩虹大桥/芝浦/丸之内 CBD 支线',
     destinationName: '东京丸之内 / 涩谷',
     coordinates: [
-      [139.7545, 35.6038],
-      [139.759, 35.631],
-      [139.764, 35.658],
-      [139.766, 35.681],
-      [139.7016, 35.658],
+      [139.7745, 35.6192], // Tokyo Bay CDC (Odaiba / Ariake West)
+      [139.7712, 35.6295], // Daiba Ramp
+      [139.7632, 35.6365], // Rainbow Bridge
+      [139.7545, 35.6438], // Shibaura JCT
+      [139.7585, 35.6625], // Shimbashi
+      [139.7662, 35.6812], // Tokyo Marunouchi
+    ],
+  },
+  {
+    id: 'URB-TYO-TOYOSU',
+    hubId: 'JP-TYO',
+    name: '东京湾→有明/丰洲/银座临海支线',
+    destinationName: '丰洲市场 / 银座商圈',
+    coordinates: [
+      [139.7745, 35.6192],
+      [139.7865, 35.6288], // Ariake JCT
+      [139.7918, 35.6415], // Toyosu Market
+      [139.7825, 35.6548], // Harumi / Tsukiji
+      [139.7675, 35.6712], // Ginza
     ],
   },
   {
     id: 'URB-TYO-YOK',
     hubId: 'JP-TYO',
-    name: '东京湾→横滨临海工业支线',
+    name: '东京湾→大井/羽田/横滨临海工业支线',
     destinationName: '横滨港未来 / 京滨工业带',
     coordinates: [
-      [139.7545, 35.6038],
-      [139.742, 35.565],
+      [139.7745, 35.6192],
+      [139.7615, 35.6052], // Oi Wharf
+      [139.7492, 35.5715], // Haneda Bayshore
       [139.715, 35.525],
       [139.675, 35.485],
       [139.638, 35.452],
@@ -221,7 +235,7 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '大阪南港→梅田/难波支线',
     destinationName: '大阪梅田 / 难波 CBD',
     coordinates: [
-      [135.4265, 34.6285],
+      [135.4150, 34.6360],
       [135.458, 34.652],
       [135.498, 34.668],
       [135.498, 34.702],
@@ -233,7 +247,7 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '大阪南港→神户湾岸支线',
     destinationName: '神户三宫 / 六甲港',
     coordinates: [
-      [135.4265, 34.6285],
+      [135.4150, 34.6360],
       [135.388, 34.668],
       [135.302, 34.705],
       [135.1955, 34.6913],
@@ -246,8 +260,8 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '名古屋港→丰田汽车制造带支线',
     destinationName: '丰田市制造基地',
     coordinates: [
-      [136.8495, 35.0568],
-      [136.935, 35.078],
+      [136.8816, 35.0850],
+      [136.965, 35.082],
       [137.048, 35.082],
       [137.156, 35.083],
     ],
@@ -258,9 +272,9 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '名古屋港→荣/名站商圈支线',
     destinationName: '名古屋荣 / 名站',
     coordinates: [
-      [136.8495, 35.0568],
-      [136.878, 35.105],
-      [136.885, 35.152],
+      [136.8816, 35.0850],
+      [136.885, 35.125],
+      [136.892, 35.158],
       [136.906, 35.171],
     ],
   },
@@ -271,10 +285,10 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '博多港→天神/博多商圈支线',
     destinationName: '福冈天神 / 博多',
     coordinates: [
-      [130.4152, 33.6584],
-      [130.412, 33.628],
-      [130.408, 33.602],
-      [130.398, 33.5902],
+      [130.4017, 33.6064],
+      [130.412, 33.598],
+      [130.405, 33.591],
+      [130.398, 33.588],
     ],
   },
   {
@@ -283,34 +297,34 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '博多港→北九州工业港支线',
     destinationName: '北九州工业区',
     coordinates: [
-      [130.4152, 33.6584],
+      [130.4017, 33.6064],
       [130.512, 33.722],
       [130.688, 33.812],
       [130.875, 33.883],
     ],
   },
-  // Sapporo Ishikari feeders
+  // Sapporo feeders
   {
-    id: 'URB-SPK-CBD',
+    id: 'URB-SPK-PORT',
     hubId: 'JP-SPK',
-    name: '石狩湾新港→札幌大通支线',
-    destinationName: '札幌市中心 / 大通',
+    name: '札幌 FDC→石狩湾新港集疏支线',
+    destinationName: '石狩湾新港物流区',
     coordinates: [
-      [141.3092, 43.1924],
-      [141.328, 43.152],
-      [141.345, 43.105],
       [141.3545, 43.0618],
+      [141.345, 43.105],
+      [141.328, 43.152],
+      [141.3092, 43.1924],
     ],
   },
   {
     id: 'URB-SPK-CTS',
     hubId: 'JP-SPK',
-    name: '石狩湾新港→千岁临空物流支线',
+    name: '札幌 FDC→新千岁临空物流支线',
     destinationName: '新千岁临空工业园',
     coordinates: [
-      [141.3092, 43.1924],
-      [141.392, 43.112],
-      [141.522, 42.968],
+      [141.3545, 43.0618],
+      [141.445, 42.992],
+      [141.552, 42.905],
       [141.652, 42.821],
     ],
   },
@@ -362,7 +376,7 @@ export function sampleRoutePose(
 ): SampledRoutePose {
   const t = Math.max(0, Math.min(1, tInput))
   if (coords.length < 2) {
-    const pt = coords[0] ?? [139.7545, 35.6038]
+    const pt = coords[0] ?? [139.7745, 35.6192]
     return { lon: pt[0], lat: pt[1], bearingDeg: 0 }
   }
 

@@ -94,8 +94,8 @@ export class WarehouseSceneController {
     const aspect = width / height
 
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x0b0e14)
-    this.scene.fog = new THREE.FogExp2(0x0b0e14, 0.0026)
+    this.scene.background = new THREE.Color(0x111827)
+    this.scene.fog = new THREE.FogExp2(0x111827, 0.00145)
 
     this.perspectiveCamera = new THREE.PerspectiveCamera(44, aspect, 0.4, 720)
     this.orthoCamera = new THREE.OrthographicCamera(-50 * aspect, 50 * aspect, 50, -50, 0.5, 400)
@@ -111,7 +111,7 @@ export class WarehouseSceneController {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.22
+    this.renderer.toneMappingExposure = 1.35
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.domElement.style.display = 'block'
     this.renderer.domElement.style.width = '100%'
@@ -119,26 +119,26 @@ export class WarehouseSceneController {
     container.appendChild(this.renderer.domElement)
 
     // Twilight / Dusk Industrial Illumination + Crisp PCF Soft Shadows
-    const hemiLight = new THREE.HemisphereLight(0x9bb8df, 0x181d28, 0.82)
-    hemiLight.position.set(0, 70, 0)
+    const hemiLight = new THREE.HemisphereLight(0xc2dbfa, 0x2a364a, 1.32)
+    hemiLight.position.set(0, 75, 0)
     this.scene.add(hemiLight)
 
-    this.sunLight = new THREE.DirectionalLight(0xffebd2, 1.95)
+    this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.35)
     this.sunLight.position.set(95, 78, 64)
     this.sunLight.castShadow = true
     this.sunLight.shadow.mapSize.set(2048, 2048)
     this.sunLight.shadow.camera.near = 10
     this.sunLight.shadow.camera.far = 260
-    this.sunLight.shadow.camera.left = -78
-    this.sunLight.shadow.camera.right = 78
-    this.sunLight.shadow.camera.top = 56
-    this.sunLight.shadow.camera.bottom = -56
+    this.sunLight.shadow.camera.left = -82
+    this.sunLight.shadow.camera.right = 82
+    this.sunLight.shadow.camera.top = 60
+    this.sunLight.shadow.camera.bottom = -60
     this.sunLight.shadow.bias = -0.00045
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    const harborRimLight = new THREE.DirectionalLight(0x38bdf8, 0.58)
-    harborRimLight.position.set(-64, 42, -72)
+    const harborRimLight = new THREE.DirectionalLight(0x60a5fa, 0.85)
+    harborRimLight.position.set(-64, 48, -72)
     this.scene.add(harborRimLight)
 
     this.scene.add(this.interiorLightsGroup)
@@ -208,18 +208,26 @@ export class WarehouseSceneController {
     this.sunLight.target.position.set(cx, 0, cz)
     this.sunLight.target.updateMatrixWorld()
 
-    // Rebuild warm-white industrial high-bay interior overhead point lights + streetlamp glow
+    // Rebuild warm-white industrial high-bay interior overhead point lights + exterior dock & road floodlights
     this.interiorLightsGroup.clear()
     const highBayXs = [lenM * 0.22, lenM * 0.5, lenM * 0.78]
     for (const lx of highBayXs) {
-      const bayLight = new THREE.PointLight(0xfff1dc, 26, 48, 1.45)
+      const bayLight = new THREE.PointLight(0xfff4e2, 46, 56, 1.35)
       bayLight.position.set(lx, topology.clearHeightYMm / 1000 - 0.8, cz)
       this.interiorLightsGroup.add(bayLight)
     }
-    // Warm amber arterial streetlamp glow outside South yard edge
-    const roadGlow = new THREE.PointLight(0xfde68a, 24, 58, 1.5)
-    roadGlow.position.set(cx, 11, depthM + 26)
+    // Exterior West/East dock court + South arterial road warm floodlights so trucks & road shine crisply
+    const roadGlow = new THREE.PointLight(0xfde68a, 44, 76, 1.35)
+    roadGlow.position.set(cx, 12.5, depthM + 16.5)
     this.interiorLightsGroup.add(roadGlow)
+
+    const westDockGlow = new THREE.PointLight(0xe0f2fe, 34, 48, 1.4)
+    westDockGlow.position.set(-14, 11, cz)
+    this.interiorLightsGroup.add(westDockGlow)
+
+    const eastDockGlow = new THREE.PointLight(0xe0f2fe, 34, 48, 1.4)
+    eastDockGlow.position.set(lenM + 14, 11, cz)
+    this.interiorLightsGroup.add(eastDockGlow)
 
     this.yard = new YardEnvironment(topology)
     this.yard.setVisible(!this.performanceMode)
@@ -368,13 +376,13 @@ export class WarehouseSceneController {
     this.perspectiveCamera.up.set(0, 1, 0)
     this.perspectiveCamera.updateProjectionMatrix()
 
-    // Elevated cutaway hero angle showcasing warehouse interior + arterial road + Tokyo Bay skyline
+    // Elevated cutaway hero angle showcasing warehouse interior + West/East docking trucks + South arterial road + Tokyo Bay skyline
     const desiredPos = new THREE.Vector3(
-      cx + lenM * 0.22,
-      Math.max(30, lenM * 0.39),
-      depthM + depthM * 1.28,
+      cx + lenM * 0.2,
+      Math.max(40, lenM * 0.5),
+      depthM + depthM * 1.98,
     )
-    const desiredTarget = new THREE.Vector3(cx, 2.4, cz)
+    const desiredTarget = new THREE.Vector3(cx, 1.8, cz + 4.8)
 
     this.activeCamera = this.perspectiveCamera
     this.controls.object = this.perspectiveCamera

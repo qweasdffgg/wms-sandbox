@@ -32,6 +32,7 @@ const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 
 
 const selectedVehicle = ref<FleetVehicleTelemetry | null>(null)
 const selectedVehiclePos = ref<ScreenAnchorProjection | null>(null)
+const l1CameraPreset = ref<'overview' | 'tokyo-city' | null>('overview')
 
 let regionMapController: RegionMapController | null = null
 let warehouseController: WarehouseSceneController | null = null
@@ -74,6 +75,7 @@ function applyViewLevelActivation(): void {
   warehouseController?.setActive(!isRegion)
 
   if (isRegion) {
+    l1CameraPreset.value = 'overview'
     syncRegionState()
     regionMapController?.resetOverviewCamera()
   } else {
@@ -94,10 +96,21 @@ function applyViewLevelActivation(): void {
 }
 
 function handleFocusHub(hubId: string): void {
+  l1CameraPreset.value = null
   store.selectHub(hubId)
   if (store.viewLevel === 'L1_REGION') {
     regionMapController?.focusHub(hubId)
   }
+}
+
+function handlePresetOverview(): void {
+  l1CameraPreset.value = 'overview'
+  regionMapController?.flyToJapanOverview()
+}
+
+function handlePresetTokyoCity(): void {
+  l1CameraPreset.value = 'tokyo-city'
+  regionMapController?.flyToTokyoBayCity()
 }
 
 function handleFlyAndDrillDown(hubId: string): void {
@@ -325,10 +338,13 @@ onUnmounted(() => {
 
     <!-- Top Floating Capsules (Clean single-line HUD) -->
     <TopHudBar
+      :l1-camera-preset="l1CameraPreset"
       @capture-png="captureViewportPng"
       @request-import-json="triggerJsonImportDialog"
       @focus-hub="handleFocusHub"
       @fly-and-drill-down="handleFlyAndDrillDown"
+      @preset-overview="handlePresetOverview"
+      @preset-tokyo-city="handlePresetTokyoCity"
     />
 
     <!-- L1 3D Spatial Hub Callout (Tethered SVG + Cinematic FlyTo Drill-Down) -->
