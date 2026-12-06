@@ -28,16 +28,26 @@ export interface SceneSyncPayload {
   readonly visibleLevels: readonly RackLevel[]
 }
 
+/**
+ * V2 L2 Realistic 3D Warehouse Digital Twin Controller:
+ * - PCFSoftShadowMap real-time directional sun shadows + ACESFilmicToneMapping
+ * - Warm-white high-bay interior point lights + twilight industrial sky hemisphere
+ * - Perspective <-> 2D Orthographic smooth switching
+ * - Raycast isolated strictly to pickable rack slots
+ * - Clean visibility/pause lifecycle when L1 MapLibre map is active
+ */
 export class WarehouseSceneController {
   private readonly container: HTMLElement
   private readonly callbacks: SceneControllerCallbacks
   private readonly renderer: THREE.WebGLRenderer
-  private readonly ownsRenderer: boolean
   private readonly scene: THREE.Scene
   private readonly perspectiveCamera: THREE.PerspectiveCamera
   private readonly orthoCamera: THREE.OrthographicCamera
   private activeCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera
   private readonly controls: OrbitControls
+
+  private readonly sunLight: THREE.DirectionalLight
+  private readonly interiorLightsGroup = new THREE.Group()
 
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointerNdc = new THREE.Vector2()
@@ -56,19 +66,16 @@ export class WarehouseSceneController {
   private selectedSlotId: SlotId | null = null
   private active = false
 
-  // Smooth camera transition state
   private transitionAlpha = 1
   private readonly camFromPos = new THREE.Vector3()
   private readonly camToPos = new THREE.Vector3()
   private readonly targetFrom = new THREE.Vector3()
   private readonly targetTo = new THREE.Vector3()
 
-  // Pointer click vs drag discrimination
   private pointerDownX = 0
   private pointerDownY = 0
   private pointerMoved = false
 
-  // Standalone animation loop & telemetry (unused when driven by shared rAF)
   private rafId: number | null = null
   private lastFrameTime = 0
   private fpsAccumTime = 0
@@ -76,80 +83,81 @@ export class WarehouseSceneController {
   private lastDrawCalls = 0
   private disposed = false
 
-  private readonly resizeObserver: ResizeObserver | null
+  private readonly resizeObserver: ResizeObserver
 
-  public constructor(
-    container: HTMLElement,
-    callbacks: SceneControllerCallbacks,
-    sharedRenderer?: THREE.WebGLRenderer,
-  ) {
+  public constructor(container: HTMLElement, callbacks: SceneControllerCallbacks) {
     this.container = container
     this.callbacks = callbacks
-    this.ownsRenderer = sharedRenderer === undefined
 
     const width = Math.max(1, container.clientWidth)
     const height = Math.max(1, container.clientHeight)
     const aspect = width / height
 
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x0b0c0e)
-    this.scene.fog = new THREE.FogExp2(0x0b0c0e, 0.0038)
+    this.scene.background = new THREE.Color(0x0b0e14)
+    this.scene.fog = new THREE.FogExp2(0x0b0e14, 0.0026)
 
-    this.perspectiveCamera = new THREE.PerspectiveCamera(44, aspect, 0.4, 650)
+    this.perspectiveCamera = new THREE.PerspectiveCamera(44, aspect, 0.4, 720)
     this.orthoCamera = new THREE.OrthographicCamera(-50 * aspect, 50 * aspect, 50, -50, 0.5, 400)
     this.activeCamera = this.perspectiveCamera
 
-    if (sharedRenderer) {
-      this.renderer = sharedRenderer
-      this.resizeObserver = null
-    } else {
-      this.renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        powerPreference: 'high-performance',
-        alpha: false,
-      })
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-      this.renderer.setSize(width, height)
-      this.renderer.shadowMap.enabled = false
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-      this.renderer.toneMappingExposure = 1.18
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace
-      this.renderer.domElement.style.display = 'block'
-      this.renderer.domElement.style.width = '100%'
-      this.renderer.domElement.style.height = '100%'
-      container.appendChild(this.renderer.domElement)
-      this.resizeObserver = new ResizeObserver(() => {
-        this.handleResize()
-      })
-      this.resizeObserver.observe(container)
-    }
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false,
+    })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setSize(width, height)
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.22
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.domElement.style.display = 'block'
+    this.renderer.domElement.style.width = '100%'
+    this.renderer.domElement.style.height = '100%'
+    container.appendChild(this.renderer.domElement)
 
-    // Industrial twilight + clean high-bay illumination (zero shadow-pass DrawCall overhead)
-    const hemiLight = new THREE.HemisphereLight(0x8ba7cc, 0x161a22, 0.95)
-    hemiLight.position.set(0, 60, 0)
+    // Twilight / Dusk Industrial Illumination + Crisp PCF Soft Shadows
+    const hemiLight = new THREE.HemisphereLight(0x9bb8df, 0x181d28, 0.82)
+    hemiLight.position.set(0, 70, 0)
     this.scene.add(hemiLight)
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e2, 1.55)
-    keyLight.position.set(62, 74, -48)
-    this.scene.add(keyLight)
+    this.sunLight = new THREE.DirectionalLight(0xffebd2, 1.95)
+    this.sunLight.position.set(95, 78, 64)
+    this.sunLight.castShadow = true
+    this.sunLight.shadow.mapSize.set(2048, 2048)
+    this.sunLight.shadow.camera.near = 10
+    this.sunLight.shadow.camera.far = 260
+    this.sunLight.shadow.camera.left = -78
+    this.sunLight.shadow.camera.right = 78
+    this.sunLight.shadow.camera.top = 56
+    this.sunLight.shadow.camera.bottom = -56
+    this.sunLight.shadow.bias = -0.00045
+    this.scene.add(this.sunLight)
+    this.scene.add(this.sunLight.target)
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.52)
-    rimLight.position.set(-54, 38, 65)
-    this.scene.add(rimLight)
+    const harborRimLight = new THREE.DirectionalLight(0x38bdf8, 0.58)
+    harborRimLight.position.set(-64, 42, -72)
+    this.scene.add(harborRimLight)
+
+    this.scene.add(this.interiorLightsGroup)
 
     this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.075
-    this.controls.maxPolarAngle = Math.PI * 0.485
-    this.controls.minDistance = 12
-    this.controls.maxDistance = 195
+    this.controls.maxPolarAngle = Math.PI * 0.482
+    this.controls.minDistance = 11
+    this.controls.maxDistance = 215
     this.controls.enabled = false
 
-    if (this.ownsRenderer) {
-      this.setActive(true)
-      this.lastFrameTime = performance.now()
-      this.startLoop()
-    }
+    this.resizeObserver = new ResizeObserver(() => {
+      this.handleResize()
+    })
+    this.resizeObserver.observe(container)
+
+    this.lastFrameTime = performance.now()
+    this.startLoop()
   }
 
   public setActive(isActive: boolean): void {
@@ -161,6 +169,7 @@ export class WarehouseSceneController {
     if (isActive) {
       this.bindPointerEvents()
       this.handleResize()
+      this.lastFrameTime = performance.now()
       if (this.selectedSlotId) {
         this.callbacks.onProjectionUpdated(this.projectSlotToScreen(this.selectedSlotId))
       }
@@ -170,7 +179,6 @@ export class WarehouseSceneController {
   }
 
   public loadHub(topology: WarehouseTopology, sync: SceneSyncPayload): void {
-    // Cleanly dispose previous hub meshes before instantiating new hub topology
     if (this.yard) {
       this.scene.remove(this.yard.group)
       this.yard.dispose()
@@ -189,6 +197,29 @@ export class WarehouseSceneController {
 
     this.currentTopology = topology
     this.selectedSlotId = sync.selectedSlotId
+
+    const lenM = topology.totalLengthXMm / 1000
+    const depthM = topology.totalDepthZMm / 1000
+    const cx = lenM / 2
+    const cz = depthM / 2
+
+    // Center shadow frustum cleanly around the active warehouse + dock court
+    this.sunLight.position.set(cx + 58, 72, cz + 48)
+    this.sunLight.target.position.set(cx, 0, cz)
+    this.sunLight.target.updateMatrixWorld()
+
+    // Rebuild warm-white industrial high-bay interior overhead point lights + streetlamp glow
+    this.interiorLightsGroup.clear()
+    const highBayXs = [lenM * 0.22, lenM * 0.5, lenM * 0.78]
+    for (const lx of highBayXs) {
+      const bayLight = new THREE.PointLight(0xfff1dc, 26, 48, 1.45)
+      bayLight.position.set(lx, topology.clearHeightYMm / 1000 - 0.8, cz)
+      this.interiorLightsGroup.add(bayLight)
+    }
+    // Warm amber arterial streetlamp glow outside South yard edge
+    const roadGlow = new THREE.PointLight(0xfde68a, 24, 58, 1.5)
+    roadGlow.position.set(cx, 11, depthM + 26)
+    this.interiorLightsGroup.add(roadGlow)
 
     this.yard = new YardEnvironment(topology)
     this.yard.setVisible(!this.performanceMode)
@@ -213,9 +244,7 @@ export class WarehouseSceneController {
 
   public syncInterior(sync: SceneSyncPayload): void {
     this.selectedSlotId = sync.selectedSlotId
-    if (!this.interior) {
-      return
-    }
+    if (!this.interior) return
     this.interior.setVisibleLevels(sync.visibleLevels)
     this.interior.syncSlots(
       sync.slots,
@@ -224,10 +253,10 @@ export class WarehouseSceneController {
       sync.getSkuById,
       sync.selectedSlotId,
     )
-    if (this.selectedSlotId) {
-      this.callbacks.onProjectionUpdated(this.projectSlotToScreen(this.selectedSlotId))
-    } else {
-      this.callbacks.onProjectionUpdated(null)
+    if (this.active) {
+      this.callbacks.onProjectionUpdated(
+        this.selectedSlotId ? this.projectSlotToScreen(this.selectedSlotId) : null,
+      )
     }
   }
 
@@ -240,9 +269,7 @@ export class WarehouseSceneController {
   }
 
   public setCameraMode(mode: CameraMode): void {
-    if (this.cameraMode === mode) {
-      return
-    }
+    if (this.cameraMode === mode) return
     this.cameraMode = mode
     if (this.currentTopology) {
       this.frameCameraToTopology(this.currentTopology, mode, true)
@@ -267,18 +294,15 @@ export class WarehouseSceneController {
     return this.lastDrawCalls
   }
 
-  /**
-   * Projects a slot's 3D world center into container-relative 2D pixel coordinates
-   * to anchor the spatial callout card and SVG tether line.
-   */
+  public capturePngDataUrl(): string {
+    this.renderer.render(this.scene, this.activeCamera)
+    return this.renderer.domElement.toDataURL('image/png')
+  }
+
   public projectSlotToScreen(slotId: SlotId): SlotScreenProjection | null {
-    if (!this.interior) {
-      return null
-    }
+    if (!this.interior) return null
     const worldPos = this.interior.getSlotWorldCenter(slotId)
-    if (!worldPos) {
-      return null
-    }
+    if (!worldPos) return null
     this.projectedVec.copy(worldPos)
     this.projectedVec.project(this.activeCamera)
 
@@ -324,7 +348,7 @@ export class WarehouseSceneController {
       this.orthoCamera.bottom = -halfH
       this.orthoCamera.zoom = 1
       this.orthoCamera.up.set(0, 1, 0)
-      this.orthoCamera.position.set(cx, 110, cz + 0.05)
+      this.orthoCamera.position.set(cx, 115, cz + 0.05)
       this.orthoCamera.lookAt(cx, 0, cz)
       this.orthoCamera.updateProjectionMatrix()
 
@@ -340,17 +364,17 @@ export class WarehouseSceneController {
       return
     }
 
-    // 3D Perspective elevated cutaway view (+Z looking toward -Z so +X Receiving->Shipping reads Left->Right)
     this.perspectiveCamera.aspect = aspect
     this.perspectiveCamera.up.set(0, 1, 0)
     this.perspectiveCamera.updateProjectionMatrix()
 
+    // Elevated cutaway hero angle showcasing warehouse interior + arterial road + Tokyo Bay skyline
     const desiredPos = new THREE.Vector3(
-      cx + lenM * 0.2,
-      Math.max(32, lenM * 0.42),
-      depthM + depthM * 1.15,
+      cx + lenM * 0.22,
+      Math.max(30, lenM * 0.39),
+      depthM + depthM * 1.28,
     )
-    const desiredTarget = new THREE.Vector3(cx, 2.2, cz)
+    const desiredTarget = new THREE.Vector3(cx, 2.4, cz)
 
     this.activeCamera = this.perspectiveCamera
     this.controls.object = this.perspectiveCamera
@@ -372,16 +396,12 @@ export class WarehouseSceneController {
   }
 
   public handleResize(): void {
-    if (this.disposed) {
-      return
-    }
+    if (this.disposed) return
     const width = Math.max(1, this.container.clientWidth)
     const height = Math.max(1, this.container.clientHeight)
     const aspect = width / height
 
-    if (this.ownsRenderer) {
-      this.renderer.setSize(width, height)
-    }
+    this.renderer.setSize(width, height)
     this.perspectiveCamera.aspect = aspect
     this.perspectiveCamera.updateProjectionMatrix()
 
@@ -405,26 +425,19 @@ export class WarehouseSceneController {
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    const dist = Math.hypot(event.clientX - this.pointerDownX, event.clientY - this.pointerDownY)
-    if (dist > 5) {
+    if (Math.hypot(event.clientX - this.pointerDownX, event.clientY - this.pointerDownY) > 5) {
       this.pointerMoved = true
     }
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.pointerMoved || !this.interior) {
-      return
-    }
-
+    if (event.button !== 0 || this.pointerMoved || !this.interior) return
     const rect = this.renderer.domElement.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) {
-      return
-    }
+    if (rect.width <= 0 || rect.height <= 0) return
 
     this.pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
     this.pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
 
-    // RAYCAST ISOLATION: strictly test ONLY the pickable slot InstancedMesh
     this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera)
     const hits = this.raycaster.intersectObject(this.interior.pickableSlotsMesh, false)
 
@@ -459,50 +472,49 @@ export class WarehouseSceneController {
     dom.removeEventListener('pointerup', this.onPointerUp)
   }
 
-  public renderFrame(dt: number): number {
-    if (this.disposed) {
-      return 0
-    }
-
-    if (this.transitionAlpha < 1) {
-      this.transitionAlpha = Math.min(1, this.transitionAlpha + dt * 3.5)
-      const eased = 1 - (1 - this.transitionAlpha) ** 3
-      this.perspectiveCamera.position.lerpVectors(this.camFromPos, this.camToPos, eased)
-      this.controls.target.lerpVectors(this.targetFrom, this.targetTo, eased)
-    }
-
-    this.controls.update()
-
-    if (this.shell) {
-      const camDist = this.activeCamera.position.distanceTo(this.controls.target)
-      this.shell.updateCutaway(this.cutawayEnabled, camDist, this.cameraMode, dt)
-    }
-
-    this.interior?.updateAnimation(dt, this.playbackSpeed, this.isPlaying)
-
-    this.renderer.render(this.scene, this.activeCamera)
-    this.lastDrawCalls = this.renderer.info.render.calls
-
-    if (this.selectedSlotId !== null) {
-      this.callbacks.onProjectionUpdated(this.projectSlotToScreen(this.selectedSlotId))
-    }
-
-    return this.lastDrawCalls
-  }
-
   private startLoop(): void {
     const tick = (now: number): void => {
-      if (this.disposed) {
+      if (this.disposed) return
+      this.rafId = requestAnimationFrame(tick)
+
+      if (!this.active) {
+        this.lastFrameTime = now
         return
       }
-      this.rafId = requestAnimationFrame(tick)
 
       const dt = Math.min(0.1, Math.max(0.001, (now - this.lastFrameTime) / 1000))
       this.lastFrameTime = now
 
-      this.renderFrame(dt)
+      if (this.transitionAlpha < 1) {
+        this.transitionAlpha = Math.min(1, this.transitionAlpha + dt * 3.5)
+        const eased = 1 - (1 - this.transitionAlpha) ** 3
+        this.perspectiveCamera.position.lerpVectors(this.camFromPos, this.camToPos, eased)
+        this.controls.target.lerpVectors(this.targetFrom, this.targetTo, eased)
+      }
 
-      // Report throttled FPS & exact WebGL DrawCall telemetry (~4 Hz)
+      this.controls.update()
+
+      if (this.yard) {
+        this.yard.updateAnimation(dt, this.playbackSpeed, this.isPlaying)
+      }
+
+      if (this.shell) {
+        const camDist = this.activeCamera.position.distanceTo(this.controls.target)
+        this.shell.updateCutaway(this.cutawayEnabled, camDist, this.cameraMode, dt)
+        if (this.yard) {
+          this.shell.updateDockDoors(this.yard.getDockDoorStates(), dt)
+        }
+      }
+
+      this.interior?.updateAnimation(dt, this.playbackSpeed, this.isPlaying)
+
+      this.renderer.render(this.scene, this.activeCamera)
+      this.lastDrawCalls = this.renderer.info.render.calls
+
+      if (this.selectedSlotId !== null) {
+        this.callbacks.onProjectionUpdated(this.projectSlotToScreen(this.selectedSlotId))
+      }
+
       this.fpsAccumTime += dt
       this.fpsFrameCount += 1
       if (this.fpsAccumTime >= 0.25) {
@@ -517,26 +529,22 @@ export class WarehouseSceneController {
   }
 
   public dispose(): void {
-    if (this.disposed) {
-      return
-    }
+    if (this.disposed) return
     this.disposed = true
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
     }
-    this.resizeObserver?.disconnect()
+    this.resizeObserver.disconnect()
     this.setActive(false)
     this.controls.dispose()
 
     this.yard?.dispose()
     this.shell?.dispose()
     this.interior?.dispose()
-    if (this.ownsRenderer) {
-      this.renderer.dispose()
-      if (this.renderer.domElement.parentElement === this.container) {
-        this.container.removeChild(this.renderer.domElement)
-      }
+    this.renderer.dispose()
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement)
     }
   }
 }

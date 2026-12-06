@@ -9,6 +9,10 @@ const props = defineProps<{
   viewportHeight: number
 }>()
 
+const emit = defineEmits<{
+  flyAndDrillDown: [hubId: string]
+}>()
+
 const store = useWmsStore()
 
 const CARD_WIDTH = 304
@@ -232,13 +236,13 @@ const polylinePoints = computed<string>(() => {
         </div>
       </div>
 
-      <!-- Primary L1 -> L2 Drill-Down Button -->
+      <!-- Primary L1 -> L2 Cinematic FlyTo & Drill-Down Button -->
       <button
         type="button"
         class="font-numeric mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded border border-[#00E599]/65 bg-[#00E599]/15 px-3 py-2 text-xs font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
-        @click="store.drillDownToHub(store.selectedHubConfig.hubId)"
+        @click="emit('flyAndDrillDown', store.selectedHubConfig.hubId)"
       >
-        <span>下钻进入 3D 仓内</span>
+        <span>飞往并下钻 3D 仓内</span>
         <ArrowRight class="h-3.5 w-3.5" />
       </button>
     </aside>

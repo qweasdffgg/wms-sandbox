@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import * as THREE from 'three'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { Navigation, Truck, X } from 'lucide-vue-next'
 import AlgorithmModal from '@/components/AlgorithmModal.vue'
 import AnalyticsDrawer from '@/components/AnalyticsDrawer.vue'
 import CadRulerOverlay from '@/components/CadRulerOverlay.vue'
@@ -11,27 +11,30 @@ import SpatialSlotCallout from '@/components/SpatialSlotCallout.vue'
 import TopHudBar from '@/components/TopHudBar.vue'
 import { JP_REGION_PACK } from '@/data/regionJp'
 import { MIN_DESKTOP_VIEWPORT_PX } from '@/engine/constants'
-import { RegionSceneController } from '@/scene/region/RegionSceneController'
+import {
+  RegionMapController,
+  type FleetVehicleTelemetry,
+} from '@/scene/region/RegionMapController'
 import {
   WarehouseSceneController,
   type SceneSyncPayload,
 } from '@/scene/warehouse/WarehouseSceneController'
-import { useWmsStore } from '@/stores/wmsStore'
+import { useWmsStore, type ScreenAnchorProjection } from '@/stores/wmsStore'
 import { exportCanvasPng } from '@/utils/exporter'
 
 const store = useWmsStore()
-const viewportRef = ref<HTMLDivElement | null>(null)
+const l1MapRef = ref<HTMLDivElement | null>(null)
+const l2ViewportRef = ref<HTMLDivElement | null>(null)
 const snapshotFileInputRef = ref<HTMLInputElement | null>(null)
 const isDraggingJson = ref(false)
 const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
 const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 720)
 
-// Single shared WebGLRenderer & unified rAF loop -> 0 WebGL Context leaks on L1 <-> L2 switch
-let sharedRenderer: THREE.WebGLRenderer | null = null
-let regionController: RegionSceneController | null = null
+const selectedVehicle = ref<FleetVehicleTelemetry | null>(null)
+const selectedVehiclePos = ref<ScreenAnchorProjection | null>(null)
+
+let regionMapController: RegionMapController | null = null
 let warehouseController: WarehouseSceneController | null = null
-let resizeObserver: ResizeObserver | null = null
-let rafId: number | null = null
 let loadedHubId: string | null = null
 
 function buildWarehouseSyncPayload(): SceneSyncPayload {
@@ -46,9 +49,7 @@ function buildWarehouseSyncPayload(): SceneSyncPayload {
 }
 
 function syncWarehouseRoutes(): void {
-  if (!warehouseController) {
-    return
-  }
+  if (!warehouseController) return
   const bench = store.benchmarkResult
   const activeRoute =
     bench?.results[store.pickingAlgorithm].route ?? store.activeWave?.routeResult ?? null
@@ -58,7 +59,7 @@ function syncWarehouseRoutes(): void {
 }
 
 function syncRegionState(): void {
-  regionController?.syncState(
+  regionMapController?.syncState(
     store.hubTelemetry,
     store.activeArcs,
     store.selectedHubId,
@@ -69,36 +70,54 @@ function syncRegionState(): void {
 
 function applyViewLevelActivation(): void {
   const isRegion = store.viewLevel === 'L1_REGION'
-  regionController?.setActive(isRegion)
+  regionMapController?.setVisible(isRegion)
   warehouseController?.setActive(!isRegion)
 
   if (isRegion) {
     syncRegionState()
-  } else if (store.hubTopology && warehouseController) {
-    if (loadedHubId !== store.hubTopology.hubId) {
-      loadedHubId = store.hubTopology.hubId
-      warehouseController.loadHub(store.hubTopology, buildWarehouseSyncPayload())
+    regionMapController?.resetOverviewCamera()
+  } else {
+    selectedVehicle.value = null
+    selectedVehiclePos.value = null
+    if (store.hubTopology && warehouseController) {
+      if (loadedHubId !== store.hubTopology.hubId) {
+        loadedHubId = store.hubTopology.hubId
+        warehouseController.loadHub(store.hubTopology, buildWarehouseSyncPayload())
+      }
+      warehouseController.setCameraMode(store.cameraMode)
+      warehouseController.setCutawayEnabled(store.cutawayEnabled)
+      warehouseController.setPerformanceMode(store.performanceMode)
+      warehouseController.setPlaybackState(store.isPlaying, store.speed)
+      syncWarehouseRoutes()
     }
-    warehouseController.setCameraMode(store.cameraMode)
-    warehouseController.setCutawayEnabled(store.cutawayEnabled)
-    warehouseController.setPerformanceMode(store.performanceMode)
-    warehouseController.setPlaybackState(store.isPlaying, store.speed)
-    syncWarehouseRoutes()
+  }
+}
+
+function handleFocusHub(hubId: string): void {
+  store.selectHub(hubId)
+  if (store.viewLevel === 'L1_REGION') {
+    regionMapController?.focusHub(hubId)
+  }
+}
+
+function handleFlyAndDrillDown(hubId: string): void {
+  if (store.viewLevel === 'L1_REGION' && regionMapController) {
+    regionMapController.flyToHubAndDrillDown(hubId)
+  } else {
+    void store.drillDownToHub(hubId)
   }
 }
 
 function captureViewportPng(): void {
-  if (!sharedRenderer) {
-    return
+  let dataUrl = ''
+  if (store.viewLevel === 'L1_REGION' && regionMapController) {
+    dataUrl = regionMapController.capturePngDataUrl()
+  } else if (warehouseController) {
+    dataUrl = warehouseController.capturePngDataUrl()
   }
-  // Render synchronously right before readback so preserveDrawingBuffer=false never yields a blank PNG
-  if (store.viewLevel === 'L1_REGION') {
-    regionController?.renderFrame(0)
-  } else {
-    warehouseController?.renderFrame(0)
-  }
-  const dataUrl = sharedRenderer.domElement.toDataURL('image/png')
-  const tag = store.viewLevel === 'L1_REGION' ? 'L1-JP-REGION' : `L2-${store.activeHubId}`
+  if (!dataUrl) return
+
+  const tag = store.viewLevel === 'L1_REGION' ? 'L1-JP-MAP' : `L2-${store.activeHubId}`
   exportCanvasPng(dataUrl, `wms-sandbox-${tag}.png`)
   store.notifyToast(`已导出高清视口截图 wms-sandbox-${tag}.png`)
 }
@@ -137,108 +156,56 @@ function onDropSnapshot(event: DragEvent): void {
 function handleResize(): void {
   viewportWidth.value = window.innerWidth
   viewportHeight.value = window.innerHeight
-  if (!viewportRef.value || !sharedRenderer) {
-    return
+  if (store.viewLevel === 'L1_REGION') {
+    regionMapController?.setVisible(true)
+  } else {
+    warehouseController?.handleResize()
   }
-  const w = Math.max(1, viewportRef.value.clientWidth)
-  const h = Math.max(1, viewportRef.value.clientHeight)
-  sharedRenderer.setSize(w, h)
-  regionController?.handleResize()
-  warehouseController?.handleResize()
 }
 
 onMounted(async () => {
   window.addEventListener('resize', handleResize, { passive: true })
 
-  const container = viewportRef.value
-  if (container) {
-    const width = Math.max(1, container.clientWidth)
-    const height = Math.max(1, container.clientHeight)
-
-    sharedRenderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-      alpha: false,
-    })
-    sharedRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-    sharedRenderer.setSize(width, height)
-    sharedRenderer.shadowMap.enabled = false
-    sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping
-    sharedRenderer.toneMappingExposure = 1.18
-    sharedRenderer.outputColorSpace = THREE.SRGBColorSpace
-    sharedRenderer.domElement.style.display = 'block'
-    sharedRenderer.domElement.style.width = '100%'
-    sharedRenderer.domElement.style.height = '100%'
-    container.appendChild(sharedRenderer.domElement)
-
-    regionController = new RegionSceneController(
-      sharedRenderer,
-      container,
-      JP_REGION_PACK.hubs,
-      JP_REGION_PACK.lanes,
-      {
-        onHubSelected: (hubId) => {
-          store.selectHub(hubId)
-        },
-        onHubDrillDown: (hubId) => {
-          void store.drillDownToHub(hubId)
-        },
-        onProjectionUpdated: (projection) => {
-          store.updateHubProjection(projection)
-        },
+  if (l1MapRef.value) {
+    regionMapController = new RegionMapController(l1MapRef.value, JP_REGION_PACK.hubs, {
+      onHubSelected: (hubId) => {
+        store.selectHub(hubId)
       },
-    )
-
-    warehouseController = new WarehouseSceneController(
-      container,
-      {
-        onSlotSelected: (slotId) => {
-          store.selectSlot(slotId)
-        },
-        onProjectionUpdated: (projection) => {
-          store.updateSlotProjection(projection)
-        },
-        onTelemetryUpdated: (nextFps, nextDrawCalls) => {
+      onHubDrillDown: (hubId) => {
+        void store.drillDownToHub(hubId)
+      },
+      onHubProjectionUpdated: (projection) => {
+        store.updateHubProjection(projection)
+      },
+      onVehicleSelected: (vehicle, projection) => {
+        selectedVehicle.value = vehicle
+        selectedVehiclePos.value = projection
+      },
+      onTelemetryUpdated: (nextFps, nextDrawCalls) => {
+        if (store.viewLevel === 'L1_REGION') {
           store.updateRenderTelemetry(nextFps, nextDrawCalls)
-        },
+        }
       },
-      sharedRenderer,
-    )
-
-    applyViewLevelActivation()
-
-    resizeObserver = new ResizeObserver(() => {
-      handleResize()
     })
-    resizeObserver.observe(container)
-
-    // Unified single rAF loop for active scene (L1 or L2)
-    let lastTime = performance.now()
-    let fpsAccum = 0
-    let frameCount = 0
-
-    const loop = (now: number): void => {
-      rafId = requestAnimationFrame(loop)
-      const dt = Math.min(0.1, Math.max(0.001, (now - lastTime) / 1000))
-      lastTime = now
-
-      const drawCalls =
-        store.viewLevel === 'L1_REGION'
-          ? (regionController?.renderFrame(dt) ?? 0)
-          : (warehouseController?.renderFrame(dt) ?? 0)
-
-      fpsAccum += dt
-      frameCount += 1
-      if (fpsAccum >= 0.25) {
-        const avgFps = Math.round(frameCount / fpsAccum)
-        store.updateRenderTelemetry(avgFps, drawCalls)
-        fpsAccum = 0
-        frameCount = 0
-      }
-    }
-    rafId = requestAnimationFrame(loop)
   }
 
+  if (l2ViewportRef.value) {
+    warehouseController = new WarehouseSceneController(l2ViewportRef.value, {
+      onSlotSelected: (slotId) => {
+        store.selectSlot(slotId)
+      },
+      onProjectionUpdated: (projection) => {
+        store.updateSlotProjection(projection)
+      },
+      onTelemetryUpdated: (nextFps, nextDrawCalls) => {
+        if (store.viewLevel === 'L2_WAREHOUSE') {
+          store.updateRenderTelemetry(nextFps, nextDrawCalls)
+        }
+      },
+    })
+  }
+
+  applyViewLevelActivation()
   await store.initSimulation()
 })
 
@@ -252,9 +219,7 @@ watch(
 watch(
   () => store.hubTopology,
   (topology) => {
-    if (!topology || !warehouseController) {
-      return
-    }
+    if (!topology || !warehouseController) return
     if (loadedHubId !== topology.hubId) {
       loadedHubId = topology.hubId
       warehouseController.loadHub(topology, buildWarehouseSyncPayload())
@@ -317,27 +282,10 @@ watch(
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
-  if (rafId !== null) {
-    cancelAnimationFrame(rafId)
-    rafId = null
-  }
-  resizeObserver?.disconnect()
-  resizeObserver = null
-
-  regionController?.dispose()
-  regionController = null
+  regionMapController?.dispose()
+  regionMapController = null
   warehouseController?.dispose()
   warehouseController = null
-
-  if (sharedRenderer) {
-    const canvas = sharedRenderer.domElement
-    sharedRenderer.dispose()
-    if (canvas.parentElement) {
-      canvas.parentElement.removeChild(canvas)
-    }
-    sharedRenderer = null
-  }
-
   store.dispose()
 })
 </script>
@@ -358,24 +306,97 @@ onUnmounted(() => {
       @change="onSnapshotInputChange"
     />
 
-    <!-- 100% Full-Canvas Shared WebGL Viewport (L1 Region Control Tower <-> L2 Digital Twin) -->
-    <div ref="viewportRef" class="h-full w-full cursor-grab active:cursor-grabbing" />
+    <!-- L1 Real Japan MapLibre GL JS 3D Terrain, Buildings, Highways & Fleet Viewport -->
+    <div
+      ref="l1MapRef"
+      v-show="store.viewLevel === 'L1_REGION'"
+      class="absolute inset-0 h-full w-full"
+    />
+
+    <!-- L2 Realistic Three.js 3D Warehouse Digital Twin Viewport -->
+    <div
+      ref="l2ViewportRef"
+      v-show="store.viewLevel === 'L2_WAREHOUSE'"
+      class="absolute inset-0 h-full w-full cursor-grab active:cursor-grabbing"
+    />
 
     <!-- Precision CAD Ruler Frame (pointer-events: none) -->
     <CadRulerOverlay />
 
-    <!-- Top Floating Capsules (L1 National Control Tower / L2 Single-Warehouse Controls) -->
+    <!-- Top Floating Capsules (Clean single-line HUD) -->
     <TopHudBar
       @capture-png="captureViewportPng"
       @request-import-json="triggerJsonImportDialog"
+      @focus-hub="handleFocusHub"
+      @fly-and-drill-down="handleFlyAndDrillDown"
     />
 
-    <!-- L1 3D Spatial Hub Callout (Tethered SVG + Drill-Down CTA) -->
+    <!-- L1 3D Spatial Hub Callout (Tethered SVG + Cinematic FlyTo Drill-Down) -->
     <SpatialHubCallout
       v-if="store.viewLevel === 'L1_REGION'"
       :viewport-width="viewportWidth"
       :viewport-height="viewportHeight"
+      @fly-and-drill-down="handleFlyAndDrillDown"
     />
+
+    <!-- L1 Moving Fleet Vehicle Telemetry Popover (On Truck Click) -->
+    <aside
+      v-if="store.viewLevel === 'L1_REGION' && selectedVehicle && selectedVehiclePos"
+      class="hud-surface font-numeric fixed z-30 w-[260px] rounded-md border-[#00E599]/45 p-3 text-[11px] shadow-2xl"
+      :style="{
+        left: `${Math.max(24, Math.min(viewportWidth - 284, selectedVehiclePos.x + 18))}px`,
+        top: `${Math.max(82, Math.min(viewportHeight - 190, selectedVehiclePos.y - 24))}px`,
+      }"
+    >
+      <div class="flex items-center justify-between border-b border-white/10 pb-1.5">
+        <span class="flex items-center gap-1.5 font-semibold text-[#E5E7EB]">
+          <Truck
+            class="h-3.5 w-3.5"
+            :class="
+              selectedVehicle.kind === 'urgent-support'
+                ? 'text-[#FF4D00]'
+                : selectedVehicle.kind === 'urban-delivery'
+                  ? 'text-[#38BDF8]'
+                  : 'text-[#00E599]'
+            "
+          />
+          {{ selectedVehicle.vehicleId }}
+        </span>
+        <button
+          type="button"
+          class="cursor-pointer text-white/45 hover:text-white"
+          @click="selectedVehicle = null"
+        >
+          <X class="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div class="mt-2 space-y-1 text-white/75">
+        <div class="font-sans text-xs font-medium text-[#E5E7EB]">
+          {{ selectedVehicle.routeName }}
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-white/45">起运枢纽</span>
+          <span>{{ selectedVehicle.fromHubId }}</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-white/45">目的地</span>
+          <span class="max-w-[155px] truncate font-sans text-[#00E599]">
+            {{ selectedVehicle.destination }}
+          </span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-white/45">在途货量</span>
+          <span class="font-semibold text-[#E5E7EB]">{{ selectedVehicle.quantity }} 件/托</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="flex items-center gap-1 text-white/45">
+            <Navigation class="h-3 w-3" />
+            巡航时速
+          </span>
+          <span>{{ selectedVehicle.speedKmh }} km/h</span>
+        </div>
+      </div>
+    </aside>
 
     <!-- L2 3D Spatial Slot Callout (Tethered SVG + Slot Inspector) -->
     <SpatialSlotCallout
@@ -384,10 +405,10 @@ onUnmounted(() => {
       :viewport-height="viewportHeight"
     />
 
-    <!-- Bottom Floating Command Dock (L1 Black-Box Waveform Timeline / L2 OR Benchmark Dock) -->
+    <!-- Bottom Floating Command Dock -->
     <CommandDock />
 
-    <!-- On-Demand ECharts Deep Analytical Overlay Drawer (Zero permanent sidebar occlusion) -->
+    <!-- On-Demand ECharts Deep Analytical Overlay Drawer -->
     <AnalyticsDrawer />
 
     <!-- On-Demand Algorithm & Hard-Invariant Specification Modal -->

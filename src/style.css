@@ -69,3 +69,91 @@ body,
 .hud-hairline {
   border-color: var(--wms-border-hairline);
 }
+
+/* L1 MapLibre Port Hub Pulsing Precision Markers */
+@keyframes wms-hub-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.25);
+    opacity: 0;
+  }
+}
+
+.wms-hub-marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.wms-hub-marker-pulse {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--hub-accent, #00e599);
+  animation: wms-hub-pulse 2.2s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+  pointer-events: none;
+}
+
+.wms-hub-marker-core {
+  position: relative;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: rgba(11, 12, 14, 0.92);
+  border: 2px solid var(--hub-accent, #00e599);
+  box-shadow: 0 0 14px var(--hub-accent, #00e599);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.wms-hub-marker-core::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--hub-accent, #00e599);
+}
+
+.wms-hub-marker:hover .wms-hub-marker-core,
+.wms-hub-marker.is-selected .wms-hub-marker-core {
+  transform: scale(1.22);
+  box-shadow: 0 0 22px var(--hub-accent, #00e599);
+}
+
+.wms-hub-marker-label {
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(11, 12, 14, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e5e7eb;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(11, 12, 14, 0.65) !important;
+  color: rgba(156, 163, 175, 0.65) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 9px !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: rgba(156, 163, 175, 0.8) !important;
+}

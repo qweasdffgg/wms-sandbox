@@ -16,13 +16,16 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    chunkSizeWarningLimit: 700,
+    chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
         manualChunks(id: string): string | undefined {
           const normalized = id.replace(/\\/g, '/')
           if (normalized.includes('/node_modules/three/')) {
             return 'three'
+          }
+          if (normalized.includes('/node_modules/maplibre-gl/')) {
+            return 'maplibre'
           }
           if (
             normalized.includes('/node_modules/echarts/') ||

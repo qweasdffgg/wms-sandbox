@@ -26,10 +26,8 @@ import {
   Truck,
   Upload,
   Weight,
-  X,
   Zap,
 } from 'lucide-vue-next'
-import { MAX_SCENE_DRAW_CALLS } from '@/engine/constants'
 import type { RackLevel } from '@/engine/types'
 import {
   useWmsStore,
@@ -40,6 +38,8 @@ import {
 const emit = defineEmits<{
   capturePng: []
   requestImportJson: []
+  focusHub: [hubId: string]
+  flyAndDrillDown: [hubId: string]
 }>()
 
 const store = useWmsStore()
@@ -88,7 +88,8 @@ const formattedSimClock = computed<string>(() => {
   return `${hrs}:${mins}:${secs}`
 })
 
-const drawCallHealthy = computed<boolean>(() => store.drawCalls <= MAX_SCENE_DRAW_CALLS)
+const drawCallBudget = computed<number>(() => (store.viewLevel === 'L2_WAREHOUSE' ? 120 : 60))
+const drawCallHealthy = computed<boolean>(() => store.drawCalls <= drawCallBudget.value)
 
 const overlayOptions: readonly { id: SlotOverlayMode; label: string }[] = [
   { id: 'occupancy', label: '占用' },
@@ -268,7 +269,7 @@ function onRegionChange(event: Event): void {
                 : 'border-[#FF4D00]/50 bg-[#FF4D00]/15 text-[#FF4D00]'
             "
           >
-            DC {{ store.drawCalls }}/{{ MAX_SCENE_DRAW_CALLS }}
+            DC {{ store.drawCalls }}/{{ drawCallBudget }}
           </span>
         </div>
       </div>
@@ -300,7 +301,7 @@ function onRegionChange(event: Event): void {
                 ? 'bg-[#FF4D00] text-[#0B0C0E]'
                 : 'text-white/65 hover:text-white'
             "
-            @click="store.drillDownToHub(store.selectedHubId ?? store.activeHubId)"
+            @click="emit('flyAndDrillDown', store.selectedHubId ?? store.activeHubId)"
           >
             <Building2 class="h-3 w-3" />
             <span>L2 单仓孪生</span>
@@ -321,9 +322,9 @@ function onRegionChange(event: Event): void {
                   ? 'border-[#00E599]/60 bg-[#00E599]/15 text-[#00E599]'
                   : 'border-white/10 bg-[#0B0C0E]/70 text-white/60 hover:border-white/25 hover:text-white'
               "
-              :title="`单击选中 ${hub.name}，双击直接下钻`"
-              @click="store.selectHub(hub.hubId)"
-              @dblclick="store.drillDownToHub(hub.hubId)"
+              :title="`单击飞往 ${hub.name} 查看 3D 港区，双击直入 3D 仓内`"
+              @click="emit('focusHub', hub.hubId)"
+              @dblclick="emit('flyAndDrillDown', hub.hubId)"
             >
               {{ hub.hubId.replace('JP-', '') }}
             </button>
@@ -607,22 +608,6 @@ function onRegionChange(event: Event): void {
           <span>K</span>
         </button>
       </div>
-    </div>
-
-    <!-- Optional RegionPack Extensibility Notice (US Placeholder) -->
-    <div
-      v-if="store.regionNotice"
-      class="hud-surface font-numeric pointer-events-auto flex w-fit items-center gap-2.5 rounded border-[#FF4D00]/45 px-3 py-1.5 text-[11px] text-[#E5E7EB] shadow-xl"
-    >
-      <span class="h-1.5 w-1.5 rounded-full bg-[#FF4D00]" />
-      <span>{{ store.regionNotice }}</span>
-      <button
-        type="button"
-        class="cursor-pointer text-white/50 hover:text-white"
-        @click="store.dismissRegionNotice()"
-      >
-        <X class="h-3.5 w-3.5" />
-      </button>
     </div>
   </header>
 </template>

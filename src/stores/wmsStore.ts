@@ -95,7 +95,6 @@ export const useWmsStore = defineStore('wms', () => {
   // -------------------------------------------------------------------------
   const viewLevel = ref<ViewLevel>('L1_REGION')
   const activeRegionId = ref<ActiveRegionId>('jp-default')
-  const regionNotice = ref<string | null>(null)
   const activeHubId = ref<string>('JP-TYO')
   const selectedHubId = ref<string | null>('JP-TYO')
   const cameraMode = ref<CameraMode>('perspective')
@@ -568,16 +567,11 @@ export const useWmsStore = defineStore('wms', () => {
 
   function selectRegionPack(regionId: ActiveRegionId): void {
     if (regionId === 'us-default') {
-      regionNotice.value = 'us-default RegionPack 接口已就绪（北美多仓数据包即将上线），当前保持日本全境运行。'
       activeRegionId.value = 'jp-default'
+      notifyToast('RegionPack 接口已预留北美扩展位，当前保持日本全境运行')
       return
     }
-    regionNotice.value = null
     activeRegionId.value = 'jp-default'
-  }
-
-  function dismissRegionNotice(): void {
-    regionNotice.value = null
   }
 
   function selectHub(hubId: string | null): void {
@@ -785,7 +779,6 @@ export const useWmsStore = defineStore('wms', () => {
     selectedHubId,
     viewLevel,
     activeRegionId,
-    regionNotice,
     cameraMode,
     cutawayEnabled,
     visibleLevels,
@@ -839,7 +832,6 @@ export const useWmsStore = defineStore('wms', () => {
     drillDownToHub,
     returnToRegionControlTower,
     selectRegionPack,
-    dismissRegionNotice,
     selectHub,
     updateHubProjection,
     refreshBenchmark,
