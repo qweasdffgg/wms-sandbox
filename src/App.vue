@@ -180,7 +180,7 @@ onMounted(async () => {
   window.addEventListener('resize', handleResize, { passive: true })
 
   if (l1MapRef.value) {
-    regionMapController = new RegionMapController(l1MapRef.value, JP_REGION_PACK.hubs, {
+    regionMapController = new RegionMapController(l1MapRef.value, JP_REGION_PACK, {
       onHubSelected: (hubId) => {
         store.selectHub(hubId)
       },

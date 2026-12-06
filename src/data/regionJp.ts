@@ -10,6 +10,7 @@ import type {
   DemandNode,
   GeoCoordinate,
   HubConfig,
+  RegionMapConfig,
   RegionPack,
   RegionTerrainSpec,
   SkuDefinition,
@@ -736,12 +737,66 @@ const JP_TERRAIN: RegionTerrainSpec = {
   coastlines: JP_COASTLINES,
 }
 
+/**
+ * Clockwise maritime boundary ring tightly hugging the Japanese archipelago
+ * (Hokkaido, Honshu, Shikoku, Kyushu + near coastal islands):
+ * - Strictly stays on the Japan side of Korea Strait (clear of Busan/Pohang/Jeju/Ulleungdo)
+ * - Cuts cleanly through La Pérouse / Soya Strait at 45.68°N (clear of Sakhalin)
+ * - Cuts cleanly through Nemuro Strait (clear of Russian Far East & Kuril Islands)
+ */
+const JP_MASK_HOLE: readonly (readonly [number, number])[] = [
+  [128.45, 31.80], // West of Kagoshima / Koshikijima
+  [128.55, 32.85], // West of Goto Islands (well clear of Jeju)
+  [129.22, 33.68], // West of Hirado / Nagasaki (well south of Geoje)
+  [129.46, 34.18], // Korea Strait East Channel (Japan side, east of Busan)
+  [129.68, 34.72], // Mid-channel clear of Busan/Ulsan
+  [130.15, 35.18], // Sea of Japan West (east of Korean southeast coast)
+  [131.05, 36.05], // Well east of Pohang (129.58°E)
+  [132.45, 36.85], // North of Oki Islands, well east of Ulleungdo (130.90°E)
+  [135.40, 38.45], // Sea of Japan central-east (north of Noto Peninsula)
+  [138.10, 40.95], // West of Aomori / Tsugaru Strait
+  [139.05, 42.65], // West of Okushiri / Shakotan Hokkaido
+  [140.45, 45.10], // West of Rishiri / Rebun Islands
+  [141.20, 45.68], // Soya Strait West (strictly below Sakhalin 45.89°N)
+  [144.65, 45.68], // Soya Strait East / Sea of Okhotsk
+  [145.42, 44.55], // East of Shiretoko Peninsula (west of Kunashiri)
+  [145.32, 43.95], // Nemuro Strait mid-channel
+  [145.22, 43.62], // West of Kunashiri SW tip (145.44°E, 43.65°N)
+  [145.92, 43.32], // East of Cape Nosappu (Nemuro)
+  [145.30, 42.30], // Southeast Pacific off Kushiro
+  [143.65, 40.25], // Pacific off Sanriku
+  [142.35, 37.50], // Pacific off Sendai / Fukushima
+  [141.60, 35.25], // Pacific off Chiba / Boso Peninsula
+  [139.75, 33.85], // Pacific south of Izu
+  [136.40, 32.85], // Pacific south of Kii Peninsula
+  [133.40, 32.25], // Pacific south of Shikoku
+  [131.65, 30.15], // Pacific south of Tanegashima / Yakushima
+  [129.55, 30.05], // Southwest of Yakushima
+  [128.45, 31.80], // Close clockwise ring
+]
+
+const JP_MAP_CONFIG: RegionMapConfig = {
+  center: [137.4, 38.2],
+  zoom: 4.85,
+  minZoom: 4.65,
+  maxZoom: 16.5,
+  // Widescreen-safe 4-edge bounds (40° x 19.8°) so 1440px-1920px viewports never auto-clamp overview zoom
+  maxBounds: [
+    [117.5, 28.0],
+    [157.5, 47.8],
+  ],
+  cityFocusCenter: [139.7745, 35.6192],
+  cityFocusZoom: 13.8,
+  maskHoles: [JP_MASK_HOLE],
+}
+
 export const JP_REGION_PACK: RegionPack = {
   regionId: 'jp-default',
   name: '日本全国多仓干线网',
   nameEn: 'Japan National Multi-Hub Network',
   currency: 'JPY',
   defaultSeed: DEFAULT_SIM_SEED,
+  mapConfig: JP_MAP_CONFIG,
   terrain: JP_TERRAIN,
   hubs: JP_HUBS,
   lanes: JP_LANES,

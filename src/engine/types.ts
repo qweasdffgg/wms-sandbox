@@ -204,12 +204,28 @@ export interface SkuDefinition {
   readonly unitValue: number
 }
 
+export interface RegionMapConfig {
+  readonly center: readonly [number, number]
+  readonly zoom: number
+  readonly minZoom: number
+  readonly maxZoom: number
+  readonly maxBounds: readonly [readonly [number, number], readonly [number, number]]
+  readonly cityFocusCenter: readonly [number, number]
+  readonly cityFocusZoom: number
+  /**
+   * Clockwise polygon rings (GeoJSON `[lng, lat][]`) punched out of a global
+   * ocean mask so only the active RegionPack country and its coastal waters show.
+   */
+  readonly maskHoles: readonly (readonly (readonly [number, number])[])[]
+}
+
 export interface RegionPack {
   readonly regionId: string
   readonly name: string
   readonly nameEn: string
   readonly currency: string
   readonly defaultSeed: number
+  readonly mapConfig: RegionMapConfig
   readonly terrain: RegionTerrainSpec
   readonly hubs: readonly HubConfig[]
   readonly lanes: readonly CorridorLane[]
