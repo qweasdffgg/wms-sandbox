@@ -1,0 +1,2 @@
+# Web Worker 调度封装层（Milestone 1 填充）
+- 承载 `src/engine/` 的独立 Web Worker 运行时与主线程类型安全 RPC 通信协议。

@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #0B0C0E;
+  --color-carbon: #14161A;
+  --color-carbon-elevated: #1A1D23;
+  --color-intl-orange: #FF4D00;
+  --color-signal-mint: #00E599;
+  --color-hud-text: #E5E7EB;
+  --color-hud-muted: #8B93A1;
+  --font-sans: "Inter", "IBM Plex Sans", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", "SFMono-Regular", "Consolas", monospace;
+}
+
+:root {
+  --wms-bg-obsidian: #0B0C0E;
+  --wms-bg-carbon: #14161A;
+  --wms-bg-carbon-alpha: rgba(20, 22, 26, 0.84);
+  --wms-accent-orange: #FF4D00;
+  --wms-accent-mint: #00E599;
+  --wms-accent-amber: #F59E0B;
+  --wms-accent-danger: #EF4444;
+  --wms-text-primary: #E5E7EB;
+  --wms-text-secondary: #9CA3AF;
+  --wms-text-muted: #6B7280;
+  --wms-border-hairline: rgba(255, 255, 255, 0.09);
+  --wms-border-active: rgba(255, 255, 255, 0.22);
+  --wms-grid-line: rgba(255, 255, 255, 0.05);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #0B0C0E;
+  color: #E5E7EB;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+::selection {
+  background-color: rgba(255, 77, 0, 0.32);
+  color: #FFFFFF;
+}
+
+.font-numeric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-surface {
+  background-color: var(--wms-bg-carbon-alpha);
+  border: 1px solid var(--wms-border-hairline);
+  backdrop-filter: blur(12px);
+}
+
+.hud-hairline {
+  border-color: var(--wms-border-hairline);
+}

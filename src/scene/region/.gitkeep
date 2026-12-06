@@ -1,0 +1,2 @@
+# L1 宏观区域控制塔 Three.js 渲染层（Milestone 2 填充）
+- 内置 GeoJSON + DEM 灰度高程顶点位移地形、枢纽信标与跨仓调拨弧线（DrawCall <= 15）。

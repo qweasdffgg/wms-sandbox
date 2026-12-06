@@ -1,0 +1,2 @@
+# L2 单仓 3D 数字孪生 Three.js 渲染层（Milestone 2/3 填充）
+- 钢桁架自动剖切外壳、五大功能区、InstancedMesh 货架/托盘/货箱、园区外景与 2D 正交俯视（DrawCall <= 15）。

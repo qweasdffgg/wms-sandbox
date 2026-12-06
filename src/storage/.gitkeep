@@ -1,0 +1,2 @@
+# IndexedDB 本地持久化层（Milestone 1+ 填充）
+- 基于 `idb` 读写 `wms-snapshot-v1` 完整沙盒快照与实验对比记录。

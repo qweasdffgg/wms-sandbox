@@ -1,0 +1,2 @@
+# 声明式区域包目录（Milestone 1 填充）
+- 首发内置日本区域包 `jp-default`（GeoJSON + DEM 高程 + 5 大枢纽仓拓扑），预留 `us-default` 扩展位。
