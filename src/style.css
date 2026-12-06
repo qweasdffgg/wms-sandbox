@@ -151,8 +151,8 @@ body,
   transform: translateX(-50%);
   padding: 2px 7px;
   border-radius: 3px;
-  background: rgba(11, 23, 40, 0.9);
-  border: 1px solid rgba(96, 165, 250, 0.32);
+  background: rgba(11, 23, 40, 0.92);
+  border: 1px solid rgba(96, 165, 250, 0.36);
   color: #e5e7eb;
   font-family: var(--font-mono);
   font-size: 10px;
@@ -160,8 +160,16 @@ body,
   letter-spacing: 0.06em;
   white-space: nowrap;
   backdrop-filter: blur(6px);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.wms-hub-marker:hover .wms-hub-marker-label,
+.wms-hub-marker.is-selected .wms-hub-marker-label {
+  border-color: var(--hub-accent, #00e599);
+  color: #ffffff;
 }
 
 .wms-hub-marker.label-top .wms-hub-marker-label {

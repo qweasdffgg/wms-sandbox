@@ -28,7 +28,15 @@ let resizeObserver: ResizeObserver | null = null
 
 const MONO_FONT = '"JetBrains Mono", "IBM Plex Mono", Consolas, monospace'
 
-const isL1Mode = computed(() => store.viewLevel === 'L1_REGION')
+const activeDrawerTab = ref<'L1' | 'L2'>(store.viewLevel === 'L1_REGION' ? 'L1' : 'L2')
+const isL1Focus = computed(() => activeDrawerTab.value === 'L1')
+
+watch(
+  () => store.viewLevel,
+  (lvl) => {
+    activeDrawerTab.value = lvl === 'L1_REGION' ? 'L1' : 'L2'
+  },
+)
 
 function disposeAllCharts(): void {
   resizeObserver?.disconnect()
@@ -70,22 +78,24 @@ function renderPickingChart(): void {
     },
     legend: {
       top: 0,
-      right: 0,
+      left: 0,
       itemWidth: 10,
       itemHeight: 8,
+      itemGap: 12,
       textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
     },
-    grid: { top: 32, left: 42, right: 44, bottom: 26 },
+    grid: { top: 48, left: 42, right: 44, bottom: 26 },
     xAxis: {
       type: 'category',
       data: labels,
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
-      axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: [
       {
         type: 'value',
         name: 'm / s',
+        nameGap: 10,
         nameTextStyle: { color: '#6B7280', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
         axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
@@ -93,6 +103,7 @@ function renderPickingChart(): void {
       {
         type: 'value',
         name: 'UPH',
+        nameGap: 10,
         nameTextStyle: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
         axisLabel: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 10 },
@@ -154,25 +165,38 @@ function renderSlottingChart(): void {
       backgroundColor: '#14161A',
       borderColor: 'rgba(255,255,255,0.16)',
       textStyle: { color: '#E5E7EB', fontFamily: MONO_FONT, fontSize: 11 },
+      formatter: (params: unknown) => {
+        const list = Array.isArray(params) ? (params as Array<{ dataIndex?: number; name?: string }>) : []
+        const idx = list[0]?.dataIndex ?? 0
+        const name = labels[idx] ?? ''
+        return [
+          `<strong>${name}</strong>`,
+          `预估总耗时: <strong>${totalSec[idx]}s</strong>`,
+          `L2 黄金层命中: <strong style="color:#00E599">${goldenPct[idx]}%</strong>`,
+          `均垂直存取耗时: <strong style="color:#FF4D00">${avgVert[idx]}s</strong>`,
+        ].join('<br/>')
+      },
     },
     legend: {
       top: 0,
-      right: 0,
+      left: 0,
       itemWidth: 10,
       itemHeight: 8,
+      itemGap: 14,
       textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
     },
-    grid: { top: 32, left: 42, right: 44, bottom: 26 },
+    grid: { top: 48, left: 42, right: 44, bottom: 26 },
     xAxis: {
       type: 'category',
       data: labels,
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
-      axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: [
       {
         type: 'value',
         name: '耗时(s)',
+        nameGap: 10,
         nameTextStyle: { color: '#6B7280', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
         axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
@@ -180,6 +204,7 @@ function renderSlottingChart(): void {
       {
         type: 'value',
         name: '黄金层%',
+        nameGap: 10,
         max: 100,
         nameTextStyle: { color: '#00E599', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
@@ -190,7 +215,7 @@ function renderSlottingChart(): void {
       {
         name: '预估总耗时(s)',
         type: 'bar',
-        barMaxWidth: 22,
+        barMaxWidth: 24,
         data: totalSec.map((v, idx) => ({
           value: v,
           itemStyle: { color: idx >= 2 ? '#00E599' : '#475569' },
@@ -205,15 +230,6 @@ function renderSlottingChart(): void {
         lineStyle: { color: '#00E599', width: 2 },
         itemStyle: { color: '#00E599' },
         data: goldenPct,
-      },
-      {
-        name: '均垂直耗时(s)',
-        type: 'line',
-        smooth: true,
-        symbolSize: 6,
-        lineStyle: { color: '#FF4D00', width: 2, type: 'dashed' },
-        itemStyle: { color: '#FF4D00' },
-        data: avgVert,
       },
     ],
   })
@@ -265,6 +281,23 @@ function renderAisleHeatmapChart(): void {
     }
   }
 
+  const styledPoints = points.map(([a, l, val]) => {
+    const ratio = maxVal > 0 ? val / maxVal : 0
+    const labelColor =
+      val === 0
+        ? 'rgba(229, 231, 235, 0.24)'
+        : ratio >= 0.42
+          ? '#0B0C0E'
+          : '#E5E7EB'
+    return {
+      value: [a, l, val],
+      label: {
+        color: labelColor,
+        fontWeight: ratio >= 0.42 ? 700 : 500,
+      },
+    }
+  })
+
   heatmapChart.setOption({
     backgroundColor: 'transparent',
     animationDuration: 280,
@@ -286,14 +319,14 @@ function renderAisleHeatmapChart(): void {
       data: aisleLabels,
       splitArea: { show: false },
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
-      axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: {
       type: 'category',
       data: levelLabels,
       splitArea: { show: false },
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
-      axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     visualMap: {
       min: 0,
@@ -313,10 +346,9 @@ function renderAisleHeatmapChart(): void {
       {
         name: '巷道访问热度',
         type: 'heatmap',
-        data: points,
+        data: styledPoints,
         label: {
           show: true,
-          color: '#E5E7EB',
           fontFamily: MONO_FONT,
           fontSize: 9,
         },
@@ -359,22 +391,24 @@ function renderNetworkChart(): void {
     },
     legend: {
       top: 0,
-      right: 0,
+      left: 0,
       itemWidth: 10,
       itemHeight: 8,
+      itemGap: 10,
       textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
     },
-    grid: { top: 32, left: 40, right: 40, bottom: 26 },
+    grid: { top: 48, left: 40, right: 40, bottom: 26 },
     xAxis: {
       type: 'category',
       data: labels,
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
-      axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: [
       {
         type: 'value',
         name: '%',
+        nameGap: 10,
         max: 100,
         nameTextStyle: { color: '#6B7280', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
@@ -382,7 +416,8 @@ function renderNetworkChart(): void {
       },
       {
         type: 'value',
-        name: '单',
+        name: '单量',
+        nameGap: 10,
         nameTextStyle: { color: '#FF4D00', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
         axisLabel: { color: '#FF4D00', fontFamily: MONO_FONT, fontSize: 10 },
@@ -515,16 +550,33 @@ onUnmounted(() => {
           <h2 class="font-numeric text-sm font-semibold tracking-wider text-[#E5E7EB]">
             ECharts 深度运筹分析看板
           </h2>
-          <span
-            class="font-numeric rounded border px-1.5 py-0.5 text-[10px] font-semibold"
-            :class="
-              isL1Mode
-                ? 'border-[#00E599]/45 bg-[#00E599]/10 text-[#00E599]'
-                : 'border-[#FF4D00]/45 bg-[#FF4D00]/10 text-[#FF4D00]'
-            "
-          >
-            {{ isL1Mode ? 'L1 全网多仓视角' : `L2 ${store.activeHubConfig.name} (${store.activeHubId})` }}
-          </span>
+          <!-- Interactive L1 / L2 Analytical Perspective Switcher -->
+          <div class="flex items-center rounded border border-white/10 bg-[#0B0C0E]/80 p-0.5">
+            <button
+              type="button"
+              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[10px] font-semibold transition-colors"
+              :class="
+                isL1Focus
+                  ? 'bg-[#00E599]/20 text-[#00E599]'
+                  : 'text-white/55 hover:text-white'
+              "
+              @click="activeDrawerTab = 'L1'"
+            >
+              L1 全网多仓
+            </button>
+            <button
+              type="button"
+              class="font-numeric cursor-pointer rounded px-2 py-0.5 text-[10px] font-semibold transition-colors"
+              :class="
+                !isL1Focus
+                  ? 'bg-[#FF4D00]/20 text-[#FF4D00]'
+                  : 'text-white/55 hover:text-white'
+              "
+              @click="activeDrawerTab = 'L2'"
+            >
+              L2 {{ store.activeHubConfig.name }}
+            </button>
+          </div>
         </div>
 
         <div class="flex items-center gap-2">
@@ -604,10 +656,10 @@ onUnmounted(() => {
 
       <!-- 4 High-Density ECharts Grid (Reordered dynamically for L1 vs L2 priority) -->
       <div ref="drawerBodyRef" class="grid flex-1 grid-cols-2 gap-3 overflow-y-auto p-4">
-        <!-- Chart 4: Multi-Hub Network Health (Promoted first in L1 mode) -->
+        <!-- Chart 4: Multi-Hub Network Health (Promoted first in L1 tab) -->
         <div
           class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
-          :class="isL1Mode ? 'order-1' : 'order-4'"
+          :class="isL1Focus ? 'order-1' : 'order-4'"
         >
           <div class="mb-1 flex items-center justify-between">
             <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
@@ -615,13 +667,13 @@ onUnmounted(() => {
             </span>
             <span class="font-numeric text-[10px] text-white/40">L1 GLOBAL</span>
           </div>
-          <div ref="networkEl" class="h-[220px] w-full" />
+          <div ref="networkEl" class="h-[230px] w-full" />
         </div>
 
         <!-- Chart 1: 4 Picking Algorithms Fair Comparison -->
         <div
           class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
-          :class="isL1Mode ? 'order-2' : 'order-1'"
+          :class="isL1Focus ? 'order-2' : 'order-1'"
         >
           <div class="mb-1 flex items-center justify-between">
             <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
@@ -631,13 +683,13 @@ onUnmounted(() => {
               {{ store.benchmarkResult?.stopCount ?? 0 }} STOPS
             </span>
           </div>
-          <div ref="pickingEl" class="h-[220px] w-full" />
+          <div ref="pickingEl" class="h-[230px] w-full" />
         </div>
 
         <!-- Chart 2: 3D Slotting & Re-Slotting Gain Comparison -->
         <div
           class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
-          :class="isL1Mode ? 'order-3' : 'order-2'"
+          :class="isL1Focus ? 'order-3' : 'order-2'"
         >
           <div class="mb-1 flex items-center justify-between">
             <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
@@ -647,13 +699,13 @@ onUnmounted(() => {
               L2 GOLDEN ZONE
             </span>
           </div>
-          <div ref="slottingEl" class="h-[220px] w-full" />
+          <div ref="slottingEl" class="h-[230px] w-full" />
         </div>
 
         <!-- Chart 3: Aisle x Level Congestion & Access Heatmap -->
         <div
           class="flex flex-col rounded border border-white/10 bg-[#0B0C0E]/80 p-3"
-          :class="isL1Mode ? 'order-4' : 'order-3'"
+          :class="isL1Focus ? 'order-4' : 'order-3'"
         >
           <div class="mb-1 flex items-center justify-between">
             <span class="font-numeric text-xs font-semibold text-[#E5E7EB]">
@@ -661,7 +713,7 @@ onUnmounted(() => {
             </span>
             <span class="font-numeric text-[10px] text-white/40">HEATMAP</span>
           </div>
-          <div ref="heatmapEl" class="h-[220px] w-full" />
+          <div ref="heatmapEl" class="h-[230px] w-full" />
         </div>
       </div>
     </aside>

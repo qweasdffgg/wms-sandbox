@@ -47,6 +47,79 @@ const activeComp = computed(
   () => store.benchmarkResult?.results[store.pickingAlgorithm] ?? dpComp.value,
 )
 
+const activeAlgoLabel = computed<string>(() => {
+  const map: Record<PickingAlgorithm, string> = {
+    's-shape': 'S-Shape',
+    return: 'Return',
+    'largest-gap': 'Largest Gap',
+    'dp-optimal': 'DP 最优',
+  }
+  return map[store.pickingAlgorithm]
+})
+
+const comparedComp = computed(() => {
+  // When S-Shape itself is selected, show DP 最优 on the right for reference; otherwise show the active algorithm
+  return store.pickingAlgorithm === 's-shape' ? dpComp.value : activeComp.value
+})
+
+const comparedAlgoLabel = computed<string>(() =>
+  store.pickingAlgorithm === 's-shape' ? 'DP 最优' : activeAlgoLabel.value,
+)
+
+const sortedOrders = computed(() => {
+  const priority: Record<string, number> = {
+    BACKORDERED: 0,
+    ALLOCATED: 1,
+    WAVED: 2,
+    PICKING: 3,
+    PACKING: 4,
+    NEW: 5,
+    SHIPPED: 6,
+    CANCELLED: 7,
+  }
+  return [...store.pendingOrders].sort((a, b) => {
+    const pa = priority[a.status] ?? 9
+    const pb = priority[b.status] ?? 9
+    if (pa !== pb) return pa - pb
+    return a.slaDeadlineSimSeconds - b.slaDeadlineSimSeconds
+  })
+})
+
+const activeOrderCount = computed<number>(
+  () => store.pendingOrders.filter((o) => o.status !== 'SHIPPED' && o.status !== 'CANCELLED').length,
+)
+
+function formatProfileZh(profile: string): string {
+  if (profile === 'cbd-tight-sla') return 'CBD 紧时效'
+  if (profile === 'residential-fragmented') return '社区拆零'
+  if (profile === 'industrial-heavy-pallet') return '工业重货'
+  if (profile === 'upstream-replenishment') return '干线补货'
+  return profile
+}
+
+function formatStatusZh(status: string): string {
+  if (status === 'BACKORDERED') return '缺货挂起'
+  if (status === 'ALLOCATED') return '待建波次'
+  if (status === 'WAVED') return '已建波次'
+  if (status === 'PICKING') return '拣货中'
+  if (status === 'PACKING') return '复核打包'
+  if (status === 'SHIPPED') return '已发运'
+  if (status === 'NEW') return '新到达'
+  return status
+}
+
+const reSlotTimeDelta = computed<{ text: string; isGain: boolean }>(() => {
+  const r = store.lastReSlotReport?.estimatedTimeReductionRatio ?? 0
+  const pct = r * 100
+  if (Math.abs(pct) < 0.05) {
+    return { text: '预估耗时 持平', isGain: true }
+  }
+  if (pct > 0) {
+    return { text: `预估耗时 -${pct.toFixed(1)}%`, isGain: true }
+  }
+  return { text: `预估耗时 +${Math.abs(pct).toFixed(1)}%`, isGain: false }
+})
+
 const fulfillmentPct = computed<string>(() => {
   const rate = store.benchmarkResult?.coverage.fulfillmentRate ?? store.kpi?.fulfillmentRate ?? 1
   return `${(rate * 100).toFixed(1)}%`
@@ -122,7 +195,7 @@ function formatDeltaPct(val: number): string {
           <ClipboardList class="h-3.5 w-3.5 text-[#00E599]" />
           <span>{{ store.activeHubConfig.name }} · 实时订单池</span>
           <span class="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/75">
-            {{ store.pendingOrders.length }} 条
+            活跃 {{ activeOrderCount }} / 共 {{ store.pendingOrders.length }} 条
           </span>
         </div>
         <button
@@ -148,7 +221,7 @@ function formatDeltaPct(val: number): string {
           </thead>
           <tbody>
             <tr
-              v-for="order in store.pendingOrders.slice(0, 24)"
+              v-for="order in sortedOrders.slice(0, 24)"
               :key="order.orderId"
               class="border-b border-white/[0.05] text-white/80 hover:bg-white/[0.03]"
             >
@@ -164,7 +237,9 @@ function formatDeltaPct(val: number): string {
               <td class="max-w-[180px] truncate py-1 pr-3 font-sans text-white/70">
                 {{ order.destinationName }}
               </td>
-              <td class="py-1 pr-3 text-[10px] text-white/50">{{ order.profile }}</td>
+              <td class="py-1 pr-3 font-sans text-[10px] text-white/60">
+                {{ formatProfileZh(order.profile) }}
+              </td>
               <td class="py-1 pr-3 text-right">
                 {{ order.lines.length }} /
                 {{ order.lines.reduce((acc, l) => acc + l.requestedQty, 0) }}
@@ -180,22 +255,22 @@ function formatDeltaPct(val: number): string {
               >
                 {{
                   order.status === 'SHIPPED'
-                    ? 'DONE'
-                    : `${Math.round(order.slaDeadlineSimSeconds - store.simTimeSeconds)}s`
+                    ? '已完成'
+                    : `${Math.max(0, Math.round(order.slaDeadlineSimSeconds - store.simTimeSeconds))}s`
                 }}
               </td>
               <td class="py-1 text-right">
                 <span
-                  class="rounded border px-1.5 py-0.5 text-[9px] font-semibold"
+                  class="rounded border px-1.5 py-0.5 font-sans text-[10px] font-semibold"
                   :class="
                     order.status === 'SHIPPED'
-                      ? 'border-[#00E599]/40 bg-[#00E599]/10 text-[#00E599]'
+                      ? 'border-[#00E599]/35 bg-[#00E599]/10 text-[#00E599]/80'
                       : order.status === 'BACKORDERED'
                         ? 'border-[#FF4D00]/50 bg-[#FF4D00]/15 text-[#FF4D00]'
-                        : 'border-white/15 bg-white/5 text-white/75'
+                        : 'border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[#38BDF8]'
                   "
                 >
-                  {{ order.status }}
+                  {{ formatStatusZh(order.status) }}
                 </span>
               </td>
             </tr>
@@ -225,8 +300,8 @@ function formatDeltaPct(val: number): string {
         </strong>
       </span>
       <span class="text-white/25">|</span>
-      <span class="text-[#00E599]">
-        预估耗时 -{{ (store.lastReSlotReport.estimatedTimeReductionRatio * 100).toFixed(1) }}%
+      <span :class="reSlotTimeDelta.isGain ? 'text-[#00E599]' : 'text-amber-400'">
+        {{ reSlotTimeDelta.text }}
       </span>
       <button
         type="button"
@@ -500,12 +575,12 @@ function formatDeltaPct(val: number): string {
         </div>
 
         <div
-          v-if="sShapeComp && dpComp && activeComp"
+          v-if="sShapeComp && comparedComp && activeComp"
           class="font-numeric flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-white/[0.08] pt-1.5 text-[11px]"
         >
           <div class="flex items-center gap-1.5 text-white/60">
             <span class="inline-block h-0.5 w-3 border-t border-dashed border-[#FF4D00]" />
-            <span>S-Shape</span>
+            <span>基准 S-Shape</span>
             <span class="text-[#E5E7EB]">
               {{ (sShapeComp.route.horizontalDistanceMm / 1000).toFixed(1) }}m
             </span>
@@ -515,26 +590,26 @@ function formatDeltaPct(val: number): string {
 
           <div class="flex items-center gap-1.5 text-white/60">
             <span class="inline-block h-1 w-3 rounded-full bg-[#00E599]" />
-            <span>DP 最优</span>
+            <span>{{ comparedAlgoLabel }}</span>
             <span class="font-semibold text-[#00E599]">
-              {{ (dpComp.route.horizontalDistanceMm / 1000).toFixed(1) }}m
+              {{ (comparedComp.route.horizontalDistanceMm / 1000).toFixed(1) }}m
             </span>
             <span class="text-white/40">/</span>
             <span class="font-semibold text-[#00E599]">
-              {{ dpComp.route.totalSeconds.toFixed(1) }}s
+              {{ comparedComp.route.totalSeconds.toFixed(1) }}s
             </span>
           </div>
 
           <div class="flex items-center gap-1.5">
             <TrendingDown class="h-3.5 w-3.5 text-[#00E599]" />
             <span class="rounded bg-[#00E599]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#00E599]">
-              距离 {{ formatDeltaPct(dpComp.distanceDeltaVsSShapePct) }}
+              距离 {{ formatDeltaPct(comparedComp.distanceDeltaVsSShapePct) }}
             </span>
             <span class="rounded bg-[#00E599]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#00E599]">
-              耗时 {{ formatDeltaPct(dpComp.timeDeltaVsSShapePct) }}
+              耗时 {{ formatDeltaPct(comparedComp.timeDeltaVsSShapePct) }}
             </span>
             <span class="text-white/55">
-              UPH <strong class="text-[#E5E7EB]">{{ activeComp.route.estimatedUph.toFixed(0) }}</strong>
+              当前 UPH <strong class="text-[#E5E7EB]">{{ activeComp.route.estimatedUph.toFixed(0) }}</strong>
             </span>
           </div>
 

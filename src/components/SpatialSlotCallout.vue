@@ -71,15 +71,17 @@ const layout = computed(() => {
     }
   }
 
-  const placeRight = pos.x < props.viewportWidth * 0.62
+  const placeRight = pos.x < props.viewportWidth * 0.6
   const rawLeft = placeRight ? pos.x + 56 : pos.x - 56 - CARD_WIDTH
   const rawTop = pos.y - CARD_HEIGHT * 0.42
 
   const cardLeft = Math.max(MARGIN, Math.min(props.viewportWidth - CARD_WIDTH - MARGIN, rawLeft))
-  const cardTop = Math.max(76, Math.min(props.viewportHeight - CARD_HEIGHT - 120, rawTop))
+  const topSafe = 116
+  const bottomSafe = Math.max(topSafe, props.viewportHeight - CARD_HEIGHT - 122)
+  const cardTop = Math.max(topSafe, Math.min(bottomSafe, rawTop))
 
   const attachX = placeRight ? cardLeft : cardLeft + CARD_WIDTH
-  const attachY = cardTop + 26
+  const attachY = Math.max(cardTop + 22, Math.min(cardTop + CARD_HEIGHT - 22, pos.y))
   const elbowX = placeRight ? cardLeft - 22 : cardLeft + CARD_WIDTH + 22
   const elbowY = attachY
 

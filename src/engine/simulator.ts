@@ -1120,6 +1120,28 @@ export class WmsSimulator {
         this.cumulativeOutboundShippedBySku.get(sku.skuId) ?? 0
     }
 
+    // Keep all active in-flight waves/inbounds/transfers plus a bounded rolling archive
+    // so long-running snapshots & IndexedDB saves stay compact (~1MB instead of 20MB+)
+    const activeWaves = this.waves.filter((w) => w.status !== 'COMPLETED')
+    const recentCompletedWaves = this.waves
+      .filter((w) => w.status === 'COMPLETED')
+      .slice(-40)
+    const snapshotWaves = [...recentCompletedWaves, ...activeWaves]
+
+    const activeInbounds = this.inbounds.filter((ib) => ib.status !== 'STORED')
+    const recentStoredInbounds = this.inbounds
+      .filter((ib) => ib.status === 'STORED')
+      .slice(-60)
+    const snapshotInbounds = [...recentStoredInbounds, ...activeInbounds]
+
+    const isArchivedTransfer = (status: string): boolean =>
+      status === 'RECEIVED' || status === 'ARRIVED'
+    const activeTransfers = this.transfers.filter((t) => !isArchivedTransfer(t.status))
+    const recentArchivedTransfers = this.transfers
+      .filter((t) => isArchivedTransfer(t.status))
+      .slice(-60)
+    const snapshotTransfers = [...recentArchivedTransfers, ...activeTransfers]
+
     return {
       schemaVersion: WMS_SNAPSHOT_SCHEMA_VERSION,
       exportedAtIso: exportedAtIso ?? formatDeterministicIso(this.simTimeSeconds),
@@ -1133,7 +1155,7 @@ export class WmsSimulator {
       enableSplitSourcing: this.policy.enableSplitSourcing,
       slots: this.getSlots(),
       inventory: this.getInventoryRecords(),
-      inboundShipments: this.inbounds.map((ib) => ({
+      inboundShipments: snapshotInbounds.map((ib) => ({
         inboundId: ib.inboundId,
         hubId: ib.hubId,
         sourceType: ib.sourceType,
@@ -1147,10 +1169,10 @@ export class WmsSimulator {
         storedAtSimSeconds: ib.storedAtSimSeconds,
       })),
       orders: this.getOrders(),
-      waves: this.waves.slice(),
-      transfers: this.transfers.slice(),
+      waves: snapshotWaves,
+      transfers: snapshotTransfers,
       kpi,
-      kpiHistory: this.kpiHistory.slice(),
+      kpiHistory: this.kpiHistory.slice(-120),
       conservationLedger: {
         initialStockBySku,
         cumulativeExternalReceivedBySku,
@@ -1287,10 +1309,36 @@ export class WmsSimulator {
     this.kpiHistory.length = 0
     this.kpiHistory.push(...snapshot.kpiHistory)
 
-    this.nextOrderSeq = this.orders.length + 1
-    this.nextWaveSeq = this.waves.length + 1
-    this.nextTransferSeq = this.transfers.length + 1
-    this.nextInboundSeq = this.inbounds.length + 1
+    const extractMaxSeq = (ids: readonly string[], fallbackCount: number): number => {
+      let maxVal = fallbackCount
+      for (const id of ids) {
+        const match = /(\d+)$/.exec(id)
+        if (match && match[1]) {
+          const n = Number.parseInt(match[1], 10)
+          if (Number.isFinite(n) && n > maxVal) {
+            maxVal = n
+          }
+        }
+      }
+      return maxVal + 1
+    }
+
+    this.nextOrderSeq = extractMaxSeq(
+      this.orders.map((o) => o.orderId),
+      this.orders.length,
+    )
+    this.nextWaveSeq = extractMaxSeq(
+      this.waves.map((w) => w.waveId),
+      this.waves.length,
+    )
+    this.nextTransferSeq = extractMaxSeq(
+      this.transfers.map((t) => t.transferId),
+      this.transfers.length,
+    )
+    this.nextInboundSeq = extractMaxSeq(
+      this.inbounds.map((ib) => ib.inboundId),
+      this.inbounds.length,
+    )
 
     for (const node of this.regionPack.demandNodes) {
       this.demandAccumulator.set(node.nodeId, 0)

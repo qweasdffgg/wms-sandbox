@@ -119,10 +119,11 @@ export class WarehouseInterior {
     const floorTex = createEpoxyFloorTexture(topology)
     const floorGeo = new THREE.PlaneGeometry(lenM, depthM)
     floorGeo.rotateX(-Math.PI / 2)
+    // Matte epoxy floor (high roughness eliminates overhead point-light glare blobs in 2D Ortho view)
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.54,
-      metalness: 0.16,
+      roughness: 0.88,
+      metalness: 0.04,
     })
     const floorMesh = new THREE.Mesh(floorGeo, floorMat)
     floorMesh.position.set(lenM / 2, 0, depthM / 2)
@@ -632,13 +633,35 @@ export class WarehouseInterior {
         this.dummy.updateMatrix()
         this.pickableSlotsMesh.setMatrixAt(i, this.dummy.matrix)
 
-        // Subtle natural base tint so carton texture never turns into flat neon blocks
-        const naturalBaseHex = sku?.isHeavyPallet
-          ? 0x94a3b8
-          : slot.reservedQty > 0
-            ? 0xfef3c7
-            : 0xf4ece1
-        this.tempColor.setHex(isSelected ? 0xffffff : naturalBaseHex)
+        // Semantic tint in ABC / Weight overlay modes so heatmap transitions read unmistakably in 3D & 2D Ortho;
+        // preserve natural kraft cardboard / industrial steel crate palette in default Occupancy mode
+        let cargoHex: number
+        if (isSelected) {
+          cargoHex = 0xffffff
+        } else if (overlayMode === 'abc-heatmap') {
+          const vel = slot.skuId ? (skuVelocity[slot.skuId] ?? 0) : 0
+          const normVel = vel / maxVelocity
+          if (normVel >= 0.5 || (vel === 0 && sku?.abcClass === 'A')) {
+            cargoHex = 0xff5a1f
+          } else if (normVel >= 0.2 || (vel === 0 && sku?.abcClass === 'B')) {
+            cargoHex = 0xf59e0b
+          } else {
+            cargoHex = 0x38bdf8
+          }
+        } else if (overlayMode === 'weight-load') {
+          const ratio = slot.maxWeightKg > 0 ? slot.currentWeightKg / slot.maxWeightKg : 0
+          if (ratio >= 0.8) cargoHex = 0xef4444
+          else if (ratio >= 0.55) cargoHex = 0xff5a1f
+          else if (ratio >= 0.3) cargoHex = 0xf59e0b
+          else cargoHex = 0x00e599
+        } else {
+          cargoHex = sku?.isHeavyPallet
+            ? 0x94a3b8
+            : slot.reservedQty > 0
+              ? 0xfef3c7
+              : 0xf4ece1
+        }
+        this.tempColor.setHex(cargoHex)
         this.pickableSlotsMesh.setColorAt(i, this.tempColor)
 
         // Crisp glowing heat-zone / status rim outline around active, hot, heavy, or selected cargo

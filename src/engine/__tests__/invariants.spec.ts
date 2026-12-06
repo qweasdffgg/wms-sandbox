@@ -500,4 +500,43 @@ describe('Milestone 1: Hard-Constraint Invariants', () => {
       expect(report.hasNegativeValues).toBe(false)
     }
   })
+
+  it('Snapshot archival bound: caps archived completed waves/inbounds/transfers while preserving non-colliding IDs & conservation after restore', () => {
+    const sim = new WmsSimulator({
+      regionPack: JP_REGION_PACK,
+      seed: 'snapshot-archival-bound-2026',
+      stressPreset: 'promo-drift',
+      slottingStrategy: 'abc-golden-zone',
+      pickingAlgorithm: 'dp-optimal',
+    })
+
+    for (let i = 0; i < 320; i += 1) {
+      sim.step(20)
+    }
+
+    const snapshot = sim.exportSnapshot()
+    const completedWavesInSnap = snapshot.waves.filter((w) => w.status === 'COMPLETED').length
+    const storedInboundsInSnap = snapshot.inboundShipments.filter((ib) => ib.status === 'STORED').length
+    const archivedTransfersInSnap = snapshot.transfers.filter(
+      (t) => t.status === 'RECEIVED' || t.status === 'ARRIVED',
+    ).length
+
+    expect(completedWavesInSnap).toBeLessThanOrEqual(40)
+    expect(storedInboundsInSnap).toBeLessThanOrEqual(60)
+    expect(archivedTransfersInSnap).toBeLessThanOrEqual(60)
+    expect(snapshot.kpiHistory.length).toBeLessThanOrEqual(120)
+
+    const restored = new WmsSimulator({
+      regionPack: JP_REGION_PACK,
+      seed: snapshot.seed,
+    })
+    restored.restoreSnapshot(snapshot)
+
+    for (let i = 0; i < 40; i += 1) {
+      restored.step(20)
+    }
+    const waveIds = restored.getWaves().map((w) => w.waveId)
+    expect(new Set(waveIds).size).toBe(waveIds.length)
+    expect(restored.getInventoryConservationReport().isConserved).toBe(true)
+  })
 })

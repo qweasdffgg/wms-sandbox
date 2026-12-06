@@ -418,6 +418,30 @@ export class RegionMapController {
     }
   }
 
+  /**
+   * Adapts overview zoom cleanly to viewport height (e.g. 1280x720 laptop screens)
+   * so all 5 Japanese hubs (JP-SPK Hokkaido -> JP-FUK Kyushu) stay comfortably
+   * clear of TopHudBar and CommandDock without clipping.
+   */
+  private computeOverviewCamera(): { center: [number, number]; zoom: number; minZoom: number } {
+    const cfg = this.regionPack.mapConfig
+    const h = this.container.clientHeight || window.innerHeight || 900
+    if (h <= 760) {
+      const zoomOffset = h <= 730 ? 0.42 : 0.28
+      const zoom = Math.max(4.2, Number((cfg.zoom - zoomOffset).toFixed(2)))
+      return {
+        center: [cfg.center[0], cfg.center[1] + 0.15],
+        zoom,
+        minZoom: Math.min(cfg.minZoom, zoom - 0.15),
+      }
+    }
+    return {
+      center: [cfg.center[0], cfg.center[1]],
+      zoom: cfg.zoom,
+      minZoom: cfg.minZoom,
+    }
+  }
+
   private async initializeMap(): Promise<void> {
     const resolved = await resolveBestBasemap()
     if (this.disposed) {
@@ -427,12 +451,13 @@ export class RegionMapController {
     this.container.dataset.basemapTier = resolved.tier
 
     const cfg = this.regionPack.mapConfig
+    const overviewCam = this.computeOverviewCamera()
     const map = new maplibregl.Map({
       container: this.container,
       style: resolved.style,
-      center: [cfg.center[0], cfg.center[1]],
-      zoom: cfg.zoom,
-      minZoom: cfg.minZoom,
+      center: overviewCam.center,
+      zoom: overviewCam.zoom,
+      minZoom: overviewCam.minZoom,
       maxZoom: cfg.maxZoom,
       pitch: 0,
       bearing: 0,
@@ -1117,9 +1142,9 @@ export class RegionMapController {
   private mountHubMarkers(map: maplibregl.Map): void {
     for (const hub of this.regionPack.hubs) {
       const rootEl = document.createElement('div')
-      // Stagger Nagoya (above) vs Osaka (below-left) so central Honshu labels never collide
+      // Stagger Nagoya & Fukuoka above beacon (prevents Osaka overlap & clears bottom CommandDock on 1280x720)
       const labelPosClass =
-        hub.hubId === 'JP-NGO'
+        hub.hubId === 'JP-NGO' || hub.hubId === 'JP-FUK'
           ? ' label-top'
           : hub.hubId === 'JP-OSA'
             ? ' label-bottom-left'
@@ -1473,10 +1498,11 @@ export class RegionMapController {
     this.selectedVehicleId = null
     this.callbacks.onVehicleSelected(null, null)
     this.setOverviewTiltLocked(true)
-    const cfg = this.regionPack.mapConfig
+    const overviewCam = this.computeOverviewCamera()
+    this.map?.setMinZoom(overviewCam.minZoom)
     this.map?.flyTo({
-      center: [cfg.center[0], cfg.center[1]],
-      zoom: cfg.zoom,
+      center: overviewCam.center,
+      zoom: overviewCam.zoom,
       pitch: 0,
       bearing: 0,
       duration: 900,

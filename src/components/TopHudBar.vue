@@ -116,35 +116,35 @@ function onRegionChange(event: Event): void {
 
 <template>
   <header
-    class="pointer-events-none fixed inset-x-6 top-5 z-30 flex flex-col gap-2"
+    class="pointer-events-none fixed inset-x-5 top-4 z-30 flex flex-col gap-2"
   >
-    <div class="flex items-start justify-between gap-4">
-      <!-- TOP-LEFT FLOATING CAPSULE -->
+    <div class="flex items-start justify-between gap-3">
+      <!-- TOP-LEFT FLOATING CAPSULE (Compact single-row on >=1440px, tidy on 1280px) -->
       <div
-        class="hud-surface pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-md px-3.5 py-2 shadow-2xl"
+        class="hud-surface pointer-events-auto flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-3 py-1.5 shadow-2xl"
       >
         <!-- Return to L1 Control Tower Quick Button (L2 Mode) -->
         <button
           v-if="store.viewLevel === 'L2_WAREHOUSE'"
           type="button"
-          class="font-numeric flex cursor-pointer items-center gap-1 rounded border border-[#00E599]/45 bg-[#00E599]/10 px-2 py-1 text-[11px] font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
+          class="font-numeric flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded border border-[#00E599]/45 bg-[#00E599]/10 px-2 py-0.5 text-[11px] font-semibold text-[#00E599] transition-colors hover:bg-[#00E599] hover:text-[#0B0C0E]"
           title="返回 L1 日本全境多仓控制塔"
           @click="store.returnToRegionControlTower()"
         >
-          <ArrowLeft class="h-3 w-3" />
+          <ArrowLeft class="h-3 w-3 shrink-0" />
           <span>返回全境</span>
         </button>
 
-        <div class="flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           <span
-            class="h-2 w-2 rounded-full"
+            class="h-2 w-2 shrink-0 rounded-full"
             :class="
               store.isPlaying
                 ? 'bg-[#00E599] shadow-[0_0_8px_#00E599]'
                 : 'bg-[#FF4D00] shadow-[0_0_8px_#FF4D00]'
             "
           />
-          <span class="font-numeric text-xs font-semibold tracking-[0.12em] text-[#E5E7EB]">
+          <span class="font-numeric text-xs font-semibold tracking-[0.1em] text-[#E5E7EB]">
             wms-sandbox
           </span>
           <span class="text-white/20">|</span>
@@ -162,29 +162,29 @@ function onRegionChange(event: Event): void {
 
         <!-- L1 Mode: RegionPack Selector + National Network KPIs -->
         <template v-if="store.viewLevel === 'L1_REGION'">
-          <div class="relative flex items-center">
-            <Globe2 class="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#00E599]" />
+          <div class="relative flex shrink-0 items-center">
+            <Globe2 class="pointer-events-none absolute left-2 h-3 w-3 text-[#00E599]" />
             <select
               :value="store.activeRegionId"
               aria-label="切换 RegionPack 区域包"
-              class="font-numeric cursor-pointer appearance-none rounded border border-white/10 bg-[#0B0C0E]/90 py-1 pl-7 pr-7 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-white/25 focus:border-[#00E599] focus:outline-none"
+              class="font-numeric cursor-pointer appearance-none rounded border border-white/10 bg-[#0B0C0E]/90 py-0.5 pl-6 pr-6 text-[11px] font-medium text-[#E5E7EB] transition-colors hover:border-white/25 focus:border-[#00E599] focus:outline-none"
               @change="onRegionChange"
             >
               <option value="jp-default" class="bg-[#14161A] text-[#E5E7EB]">
-                JP 日本全境多仓控制塔
+                JP 日本全境
               </option>
               <option value="us-default" class="bg-[#14161A] text-white/60">
                 US 美国全境 (架构预留)
               </option>
             </select>
-            <ChevronDown class="pointer-events-none absolute right-2 h-3.5 w-3.5 text-white/45" />
+            <ChevronDown class="pointer-events-none absolute right-1.5 h-3 w-3 text-white/45" />
           </div>
 
-          <span class="h-4 w-px bg-white/10" />
+          <span class="h-3.5 w-px shrink-0 bg-white/10" />
 
-          <div class="font-numeric flex items-center gap-3 text-[11px]">
+          <div class="font-numeric flex shrink-0 items-center gap-2.5 whitespace-nowrap text-[11px]">
             <div class="flex items-center gap-1">
-              <Building2 class="h-3.5 w-3.5 text-[#00E599]" />
+              <Building2 class="h-3 w-3 text-[#00E599]" />
               <span class="text-white/45">枢纽</span>
               <span class="font-semibold text-[#E5E7EB]">
                 {{ store.hubs.length }}/{{ store.hubs.length }}
@@ -192,24 +192,24 @@ function onRegionChange(event: Event): void {
             </div>
 
             <div class="flex items-center gap-1">
-              <Box class="h-3.5 w-3.5 text-white/45" />
-              <span class="text-white/45">均库容</span>
+              <Box class="h-3 w-3 text-white/45" />
+              <span class="text-white/45">库容</span>
               <span class="font-semibold text-[#E5E7EB]">{{ networkUtilPct }}</span>
             </div>
 
             <div class="flex items-center gap-1">
-              <Truck class="h-3.5 w-3.5 text-[#FF4D00]" />
+              <Truck class="h-3 w-3 text-[#FF4D00]" />
               <span class="text-white/45">在途</span>
               <span class="font-semibold text-[#FF4D00]">{{ store.networkInTransitCount }}</span>
             </div>
 
             <div class="flex items-center gap-1">
-              <CheckCircle2 class="h-3.5 w-3.5 text-[#00E599]" />
+              <CheckCircle2 class="h-3 w-3 text-[#00E599]" />
               <span class="text-white/45">SLA</span>
               <span class="font-semibold text-[#00E599]">{{ networkSlaPct }}</span>
             </div>
 
-            <div class="flex items-center gap-1 text-white/60">
+            <div class="flex items-center gap-0.5 text-white/60">
               <span>T+</span>
               <span class="text-[#E5E7EB]">{{ formattedSimClock }}</span>
             </div>
@@ -218,11 +218,11 @@ function onRegionChange(event: Event): void {
 
         <!-- L2 Mode: 5-Hub Quick Switcher + Single-Warehouse KPIs -->
         <template v-else>
-          <div class="relative flex items-center">
+          <div class="relative flex shrink-0 items-center">
             <select
               :value="store.activeHubId"
               aria-label="切换枢纽仓库"
-              class="font-numeric cursor-pointer appearance-none rounded border border-white/10 bg-[#0B0C0E]/90 py-1 pl-2.5 pr-7 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-white/25 focus:border-[#FF4D00] focus:outline-none"
+              class="font-numeric cursor-pointer appearance-none rounded border border-white/10 bg-[#0B0C0E]/90 py-0.5 pl-2 pr-6 text-[11px] font-medium text-[#E5E7EB] transition-colors hover:border-white/25 focus:border-[#FF4D00] focus:outline-none"
               @change="onHubChange"
             >
               <option
@@ -234,35 +234,35 @@ function onRegionChange(event: Event): void {
                 {{ hub.name }} ({{ hub.hubId }})
               </option>
             </select>
-            <ChevronDown class="pointer-events-none absolute right-2 h-3.5 w-3.5 text-white/45" />
+            <ChevronDown class="pointer-events-none absolute right-1.5 h-3 w-3 text-white/45" />
           </div>
 
-          <span class="h-4 w-px bg-white/10" />
+          <span class="h-3.5 w-px shrink-0 bg-white/10" />
 
-          <div class="font-numeric flex items-center gap-3 text-[11px]">
-            <div class="flex items-center gap-1.5">
-              <Box class="h-3.5 w-3.5 text-white/45" />
+          <div class="font-numeric flex shrink-0 items-center gap-2.5 whitespace-nowrap text-[11px]">
+            <div class="flex items-center gap-1">
+              <Box class="h-3 w-3 text-white/45" />
               <span class="text-white/45">库容</span>
               <span class="font-semibold text-[#E5E7EB]">{{ l2UtilizationPct }}</span>
             </div>
 
-            <div class="flex items-center gap-1.5">
-              <Activity class="h-3.5 w-3.5 text-[#00E599]" />
+            <div class="flex items-center gap-1">
+              <Activity class="h-3 w-3 text-[#00E599]" />
               <span class="text-white/45">波次</span>
               <span class="font-semibold text-[#00E599]">{{ store.activeWaveCount }}</span>
             </div>
 
-            <div class="flex items-center gap-1 text-white/60">
+            <div class="flex items-center gap-0.5 text-white/60">
               <span>T+</span>
               <span class="text-[#E5E7EB]">{{ formattedSimClock }}</span>
             </div>
           </div>
         </template>
 
-        <span class="h-3.5 w-px bg-white/10" />
+        <span class="h-3.5 w-px shrink-0 bg-white/10" />
 
         <!-- Shared Real-Time WebGL FPS & DrawCall Telemetry Badge -->
-        <div class="font-numeric flex items-center gap-2 text-[10px]">
+        <div class="font-numeric flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[10px]">
           <span class="flex items-center gap-1 text-white/65">
             <Gauge class="h-3 w-3 text-[#00E599]" />
             {{ store.fps }} FPS
@@ -544,20 +544,37 @@ function onRegionChange(event: Event): void {
 
           <!-- L2 Mode Camera, Cutaway, L1-L4 Stripping & Overlay Controls -->
           <template v-else>
-            <button
-              type="button"
-              class="font-numeric flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded border px-2 py-0.5 text-[10px] font-medium transition-colors"
-              :class="
-                store.cameraMode === 'ortho2d'
-                  ? 'border-[#00E599]/60 bg-[#00E599]/15 text-[#00E599]'
-                  : 'border-white/10 bg-[#0B0C0E]/70 text-white/75 hover:border-white/25 hover:text-white'
-              "
+            <!-- Clear 3D / 2D Segmented Camera Mode Switcher -->
+            <div
+              class="flex shrink-0 items-center rounded border border-white/10 bg-[#0B0C0E]/75 p-0.5"
               title="切换 3D 透视 / 2D 正交俯视"
-              @click="store.toggleCameraMode()"
             >
-              <Grid2x2 class="h-3 w-3 shrink-0" />
-              <span>{{ store.cameraMode === 'ortho2d' ? '2D 正交' : '3D' }}</span>
-            </button>
+              <button
+                type="button"
+                class="font-numeric shrink-0 cursor-pointer whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors"
+                :class="
+                  store.cameraMode === 'perspective'
+                    ? 'bg-white/15 text-[#E5E7EB]'
+                    : 'text-white/55 hover:text-white'
+                "
+                @click="store.cameraMode !== 'perspective' && store.toggleCameraMode()"
+              >
+                3D
+              </button>
+              <button
+                type="button"
+                class="font-numeric flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors"
+                :class="
+                  store.cameraMode === 'ortho2d'
+                    ? 'bg-[#00E599] text-[#0B0C0E]'
+                    : 'text-white/55 hover:text-white'
+                "
+                @click="store.cameraMode !== 'ortho2d' && store.toggleCameraMode()"
+              >
+                <Grid2x2 class="h-3 w-3 shrink-0" />
+                <span>2D 正交</span>
+              </button>
+            </div>
 
             <button
               type="button"

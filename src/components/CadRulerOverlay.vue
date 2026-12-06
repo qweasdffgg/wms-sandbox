@@ -4,18 +4,15 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
 </script>
 
 <template>
-  <div class="pointer-events-none fixed inset-2.5 z-10 border border-white/[0.08]">
-    <!-- Top coordinate ticks -->
+  <div class="pointer-events-none fixed inset-2.5 z-10 border border-white/[0.06]">
+    <!-- Top coordinate ticks (subtle hairlines only so frosted TopHudBar stays pristine) -->
     <div class="absolute inset-x-0 top-0 flex items-start justify-between px-8">
       <div
         v-for="tick in horizontalTicks"
         :key="`top-${tick}`"
         class="flex flex-col items-center"
       >
-        <span class="h-1.5 w-px bg-white/20" />
-        <span class="font-numeric mt-0.5 text-[8px] tracking-wider text-white/25">
-          {{ String(tick).padStart(4, '0') }}
-        </span>
+        <span class="h-1.5 w-px bg-white/15" />
       </div>
     </div>
 
@@ -31,21 +28,21 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
     </div>
 
     <!-- Left coordinate ticks -->
-    <div class="absolute inset-y-0 left-0 flex flex-col justify-between py-12">
+    <div class="absolute inset-y-0 left-0 flex flex-col justify-between py-24">
       <div
         v-for="tick in verticalTicks"
         :key="`left-${tick}`"
         class="flex items-center"
       >
-        <span class="h-px w-1.5 bg-white/20" />
-        <span class="font-numeric ml-1 text-[8px] tracking-wider text-white/25">
+        <span class="h-px w-1.5 bg-white/15" />
+        <span class="font-numeric ml-1 text-[8px] tracking-wider text-white/20">
           {{ String(tick).padStart(3, '0') }}
         </span>
       </div>
     </div>
 
     <!-- Right coordinate ticks -->
-    <div class="absolute inset-y-0 right-0 flex flex-col justify-between py-12">
+    <div class="absolute inset-y-0 right-0 flex flex-col justify-between py-24">
       <div
         v-for="tick in verticalTicks"
         :key="`right-${tick}`"

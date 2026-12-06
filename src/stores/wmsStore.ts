@@ -633,7 +633,18 @@ export const useWmsStore = defineStore('wms', () => {
     const state = await client.getHubState(activeHubId.value)
     applyHubViewState(state)
     await refreshBenchmark()
+    if (analyticsDrawerOpen.value) {
+      await refreshSlottingBenchmark()
+    }
     await persistSnapshotNow()
+
+    const presetDesc =
+      preset === 'promo-drift'
+        ? '社区大促需求漂移（冷门 C 类突发 8.5× 爆单）'
+        : preset === 'industrial-surge'
+          ? '工业重货集中出库（L1 底层重货高压测试）'
+          : '常规工作日稳态基线'
+    notifyToast(`已切换压力场景：${presetDesc}`)
   }
 
   async function setPickingAlgorithm(algo: PickingAlgorithm): Promise<void> {
@@ -644,6 +655,26 @@ export const useWmsStore = defineStore('wms', () => {
     await client.setPolicy({ pickingAlgorithm: algo })
     await refreshBenchmark()
     await persistSnapshotNow()
+
+    const algoNames: Record<PickingAlgorithm, string> = {
+      's-shape': 'S-Shape 基准',
+      return: 'Return 折返',
+      'largest-gap': 'Largest Gap 最大间隙',
+      'dp-optimal': 'DP 全局精确最优',
+    }
+    const comp = benchmarkResult.value?.results[algo]
+    if (comp) {
+      const distM = (comp.route.horizontalDistanceMm / 1000).toFixed(1)
+      const uph = comp.route.estimatedUph.toFixed(0)
+      const deltaPct = comp.distanceDeltaVsSShapePct
+      const deltaTag =
+        algo === 's-shape'
+          ? '基准轨迹'
+          : `较 S-Shape ${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%`
+      notifyToast(`切换拣货算法：${algoNames[algo]}（${distM}m · ${deltaTag} · UPH ${uph}）`)
+    } else {
+      notifyToast(`切换拣货算法：${algoNames[algo]}`)
+    }
   }
 
   async function setSlottingStrategy(strategy: SlottingStrategy): Promise<void> {
@@ -673,6 +704,13 @@ export const useWmsStore = defineStore('wms', () => {
       applyHubViewState(state)
       await refreshBenchmark()
       await persistSnapshotNow()
+      if (wave) {
+        const uph = benchmarkResult.value?.results[pickingAlgorithm.value].route.estimatedUph
+        const uphSuffix = uph ? ` · 预计 UPH ${uph.toFixed(0)}` : ''
+        notifyToast(`已新建波次 ${wave.waveId}（${wave.stops.length} 个拣货点${uphSuffix}）`)
+      } else {
+        notifyToast(`${activeHubId.value} 暂无待分配订单，已尝试推进需求流`)
+      }
     } finally {
       isBusy.value = false
     }
@@ -691,6 +729,11 @@ export const useWmsStore = defineStore('wms', () => {
       await refreshBenchmark()
       await refreshSlottingBenchmark()
       await persistSnapshotNow()
+      const beforePct = (report.beforeGoldenZoneHitRate * 100).toFixed(1)
+      const afterPct = (report.afterGoldenZoneHitRate * 100).toFixed(1)
+      notifyToast(
+        `${activeHubId.value} 3D 重排完成：搬移 ${report.moveCount} 托 · 黄金层命中 ${beforePct}% → ${afterPct}%`,
+      )
     } finally {
       isBusy.value = false
     }

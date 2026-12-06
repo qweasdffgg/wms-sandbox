@@ -77,15 +77,19 @@ const layout = computed(() => {
     }
   }
 
-  const placeRight = pos.x < props.viewportWidth * 0.6
-  const rawLeft = placeRight ? pos.x + 62 : pos.x - 62 - CARD_WIDTH
-  const rawTop = pos.y - CARD_HEIGHT * 0.45
+  const placeRight = pos.x < props.viewportWidth * 0.56
+  const rawLeft = placeRight ? pos.x + 64 : pos.x - 64 - CARD_WIDTH
+  const rawTop = pos.y - CARD_HEIGHT * 0.42
 
   const cardLeft = Math.max(MARGIN, Math.min(props.viewportWidth - CARD_WIDTH - MARGIN, rawLeft))
-  const cardTop = Math.max(82, Math.min(props.viewportHeight - CARD_HEIGHT - 132, rawTop))
+  // Strict safe zone below TopHudBar (116px) and above CommandDock (122px)
+  const topSafe = 116
+  const bottomSafe = Math.max(topSafe, props.viewportHeight - CARD_HEIGHT - 122)
+  const cardTop = Math.max(topSafe, Math.min(bottomSafe, rawTop))
 
   const attachX = placeRight ? cardLeft : cardLeft + CARD_WIDTH
-  const attachY = cardTop + 28
+  // Clamp vertical tether anchor cleanly onto the card edge nearest the hub dot
+  const attachY = Math.max(cardTop + 22, Math.min(cardTop + CARD_HEIGHT - 22, pos.y))
   const elbowX = placeRight ? cardLeft - 24 : cardLeft + CARD_WIDTH + 24
   const elbowY = attachY
 

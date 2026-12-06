@@ -176,8 +176,47 @@ function handleResize(): void {
   }
 }
 
+function handleGlobalKeydown(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement | null
+  const tag = target?.tagName ?? ''
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+    return
+  }
+
+  if (
+    event.code === 'Space' &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !store.commandPaletteOpen &&
+    !store.algorithmModalOpen
+  ) {
+    event.preventDefault()
+    store.togglePlay()
+    store.notifyToast(store.isPlaying ? '仿真已继续运行' : '仿真已暂停（按 Space 继续）')
+    return
+  }
+
+  if (
+    event.key === 'Escape' &&
+    !store.commandPaletteOpen &&
+    !store.algorithmModalOpen &&
+    !store.analyticsDrawerOpen
+  ) {
+    if (selectedVehicle.value) {
+      selectedVehicle.value = null
+      selectedVehiclePos.value = null
+    } else if (store.selectedSlotId) {
+      store.selectSlot(null)
+    } else if (store.selectedHubId && store.viewLevel === 'L1_REGION') {
+      store.selectHub(null)
+    }
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('resize', handleResize, { passive: true })
+  window.addEventListener('keydown', handleGlobalKeydown)
 
   if (l1MapRef.value) {
     regionMapController = new RegionMapController(l1MapRef.value, JP_REGION_PACK, {
@@ -295,6 +334,7 @@ watch(
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('keydown', handleGlobalKeydown)
   regionMapController?.dispose()
   regionMapController = null
   warehouseController?.dispose()
@@ -451,10 +491,51 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Transient Precision Telemetry Toast -->
+    <!-- L2 Semantic Overlay Legend Pill (Visible in ABC Heatmap & Weight Load modes) -->
+    <div
+      v-if="store.viewLevel === 'L2_WAREHOUSE' && store.overlayMode !== 'occupancy'"
+      class="hud-surface font-numeric pointer-events-none fixed bottom-24 left-6 z-30 flex items-center gap-3 rounded-md border-white/15 px-3 py-1.5 text-[10px] text-white/80 shadow-xl"
+    >
+      <template v-if="store.overlayMode === 'abc-heatmap'">
+        <span class="font-semibold text-white/55">ABC 周转热度</span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#FF5A1F]" />
+          A 类高频爆品
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#F59E0B]" />
+          B 类中频周转
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#38BDF8]" />
+          C 类长尾低频
+        </span>
+      </template>
+      <template v-else>
+        <span class="font-semibold text-white/55">货位承重负荷</span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#EF4444]" />
+          &ge;80% 重载预警
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#FF5A1F]" />
+          55–80%
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#F59E0B]" />
+          30–55%
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="h-2.5 w-2.5 rounded-xs bg-[#00E599]" />
+          &lt;30% 轻载
+        </span>
+      </template>
+    </div>
+
+    <!-- Transient Precision Telemetry Toast (Bottom-right so it never collides with Overlay Legend or Re-Slotting Pill) -->
     <div
       v-if="store.statusToast"
-      class="hud-surface font-numeric pointer-events-none fixed bottom-24 left-8 z-40 flex items-center gap-2 rounded border-[#00E599]/45 px-3 py-1.5 text-[11px] text-[#E5E7EB] shadow-2xl"
+      class="hud-surface font-numeric pointer-events-none fixed bottom-24 right-6 z-40 flex items-center gap-2 rounded border-[#00E599]/45 px-3 py-1.5 text-[11px] text-[#E5E7EB] shadow-2xl"
     >
       <span class="h-1.5 w-1.5 rounded-full bg-[#00E599]" />
       <span>{{ store.statusToast }}</span>
