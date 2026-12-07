@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { ArrowUpDown, Package, Sparkles, Weight, X } from 'lucide-vue-next'
 import { LEVEL_SPECS } from '@/engine/constants'
 import { useWmsStore } from '@/stores/wmsStore'
@@ -12,8 +12,48 @@ const props = defineProps<{
 const store = useWmsStore()
 
 const CARD_WIDTH = 286
-const CARD_HEIGHT = 232
-const MARGIN = 24
+const FALLBACK_CARD_HEIGHT = 284
+const SIDE_MARGIN = 20
+const TOP_SAFE = 68
+const BOTTOM_SAFE = 86
+const HORIZONTAL_GAP = 56
+
+const cardRef = ref<HTMLElement | null>(null)
+const measuredHeight = ref<number>(FALLBACK_CARD_HEIGHT)
+let cardResizeObserver: ResizeObserver | null = null
+
+function updateMeasuredHeight(el: HTMLElement | null): void {
+  if (!el) return
+  const layoutHeight = el.offsetHeight
+  if (layoutHeight > 0) {
+    measuredHeight.value = layoutHeight
+  }
+}
+
+watch(cardRef, (el, _, onCleanup) => {
+  cardResizeObserver?.disconnect()
+  cardResizeObserver = null
+  if (!el) {
+    measuredHeight.value = FALLBACK_CARD_HEIGHT
+    return
+  }
+  updateMeasuredHeight(el)
+  if (typeof ResizeObserver !== 'undefined') {
+    cardResizeObserver = new ResizeObserver(() => {
+      updateMeasuredHeight(el)
+    })
+    cardResizeObserver.observe(el)
+  }
+  onCleanup(() => {
+    cardResizeObserver?.disconnect()
+    cardResizeObserver = null
+  })
+})
+
+onUnmounted(() => {
+  cardResizeObserver?.disconnect()
+  cardResizeObserver = null
+})
 
 const isVisible = computed<boolean>(() => {
   return Boolean(
@@ -68,32 +108,121 @@ const layout = computed(() => {
       cardTop: 0,
       attachX: 0,
       attachY: 0,
+      showLeader: false,
     }
   }
 
-  const placeRight = pos.x < props.viewportWidth * 0.6
-  const rawLeft = placeRight ? pos.x + 56 : pos.x - 56 - CARD_WIDTH
-  const rawTop = pos.y - CARD_HEIGHT * 0.42
+  const cardH = measuredHeight.value
+  const anchorX = pos.x
+  const anchorY = pos.y
 
-  const cardLeft = Math.max(MARGIN, Math.min(props.viewportWidth - CARD_WIDTH - MARGIN, rawLeft))
-  const topSafe = 72
-  const bottomSafe = Math.max(topSafe, props.viewportHeight - CARD_HEIGHT - 84)
-  const cardTop = Math.max(topSafe, Math.min(bottomSafe, rawTop))
+  const rightCandidate = anchorX + HORIZONTAL_GAP
+  const leftCandidate = anchorX - HORIZONTAL_GAP - CARD_WIDTH
+  const canPlaceRight = rightCandidate + CARD_WIDTH <= props.viewportWidth - SIDE_MARGIN
+  const canPlaceLeft = leftCandidate >= SIDE_MARGIN
 
-  const attachX = placeRight ? cardLeft : cardLeft + CARD_WIDTH
-  const attachY = Math.max(cardTop + 22, Math.min(cardTop + CARD_HEIGHT - 22, pos.y))
-  const elbowX = placeRight ? cardLeft - 22 : cardLeft + CARD_WIDTH + 22
-  const elbowY = attachY
+  let rawLeft: number
+  if (anchorX < props.viewportWidth * 0.6) {
+    rawLeft = canPlaceRight
+      ? rightCandidate
+      : canPlaceLeft
+        ? leftCandidate
+        : rightCandidate
+  } else {
+    rawLeft = canPlaceLeft
+      ? leftCandidate
+      : canPlaceRight
+        ? rightCandidate
+        : leftCandidate
+  }
+
+  const maxLeft = Math.max(SIDE_MARGIN, props.viewportWidth - CARD_WIDTH - SIDE_MARGIN)
+  const cardLeft = Math.max(SIDE_MARGIN, Math.min(maxLeft, rawLeft))
+  const cardRight = cardLeft + CARD_WIDTH
+
+  // Strict safe zone below TopHudBar (top >= 68px) and above CommandDock (bottom >= 82px)
+  const maxTop = Math.max(TOP_SAFE, props.viewportHeight - cardH - BOTTOM_SAFE)
+  let rawTop = anchorY - cardH * 0.42
+
+  if (anchorX >= cardLeft - 12 && anchorX <= cardRight + 12) {
+    const belowTop = anchorY + 42
+    const aboveTop = anchorY - 42 - cardH
+    if (belowTop <= maxTop) {
+      rawTop = belowTop
+    } else if (aboveTop >= TOP_SAFE) {
+      rawTop = aboveTop
+    }
+  }
+
+  const cardTop = Math.max(TOP_SAFE, Math.min(maxTop, rawTop))
+  const cardBottom = cardTop + cardH
+
+  // Dynamically choose which exterior side of the clamped card faces (anchorX, anchorY)
+  const padX = Math.min(24, CARD_WIDTH * 0.25)
+  const padY = Math.min(22, cardH * 0.25)
+  const clearance = 4
+
+  const isLeftOfCard = anchorX < cardLeft - clearance
+  const isRightOfCard = anchorX > cardRight + clearance
+  const isAboveCard = anchorY < cardTop - clearance
+  const isBelowCard = anchorY > cardBottom + clearance
+
+  if (!isLeftOfCard && !isRightOfCard && !isAboveCard && !isBelowCard) {
+    return {
+      anchorX,
+      anchorY,
+      elbowX: anchorX,
+      elbowY: anchorY,
+      cardLeft,
+      cardTop,
+      attachX: anchorX,
+      attachY: anchorY,
+      showLeader: false,
+    }
+  }
+
+  const dx = isLeftOfCard ? cardLeft - anchorX : isRightOfCard ? anchorX - cardRight : 0
+  const dy = isAboveCard ? cardTop - anchorY : isBelowCard ? anchorY - cardBottom : 0
+
+  let attachX: number
+  let attachY: number
+  let elbowX: number
+  let elbowY: number
+
+  const attachHorizontal = (isLeftOfCard || isRightOfCard) && (dy === 0 || dx >= dy * 0.45)
+
+  if (attachHorizontal) {
+    attachY = Math.max(cardTop + padY, Math.min(cardBottom - padY, anchorY))
+    if (isLeftOfCard) {
+      attachX = cardLeft
+      elbowX = cardLeft - Math.min(22, dx * 0.5)
+    } else {
+      attachX = cardRight
+      elbowX = cardRight + Math.min(22, dx * 0.5)
+    }
+    elbowY = attachY
+  } else {
+    attachX = Math.max(cardLeft + padX, Math.min(cardRight - padX, anchorX))
+    if (isAboveCard) {
+      attachY = cardTop
+      elbowY = cardTop - Math.min(20, dy * 0.5)
+    } else {
+      attachY = cardBottom
+      elbowY = cardBottom + Math.min(20, dy * 0.5)
+    }
+    elbowX = attachX
+  }
 
   return {
-    anchorX: pos.x,
-    anchorY: pos.y,
+    anchorX,
+    anchorY,
     elbowX,
     elbowY,
     cardLeft,
     cardTop,
     attachX,
     attachY,
+    showLeader: true,
   }
 })
 
@@ -106,7 +235,11 @@ const polylinePoints = computed<string>(() => {
 <template>
   <div v-if="isVisible && store.selectedSlot && levelSpec" class="pointer-events-none fixed inset-0 z-20">
     <!-- 1px SVG Tethered Callout Leader Polyline -->
-    <svg class="h-full w-full overflow-visible">
+    <svg
+      v-if="layout.showLeader"
+      :key="`slot-svg-${store.selectedSlot.slotId}`"
+      class="wms-callout-fade h-full w-full overflow-visible"
+    >
       <polyline
         :points="polylinePoints"
         fill="none"
@@ -129,7 +262,9 @@ const polylinePoints = computed<string>(() => {
 
     <!-- Floating Frosted Slot Inspector Card -->
     <aside
-      class="hud-surface pointer-events-auto fixed w-[286px] rounded-xl p-3.5"
+      :key="store.selectedSlot.slotId"
+      ref="cardRef"
+      class="hud-surface wms-callout-enter pointer-events-auto fixed w-[286px] rounded-xl p-3.5"
       :style="{
         left: `${layout.cardLeft}px`,
         top: `${layout.cardTop}px`,

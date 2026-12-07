@@ -12,7 +12,7 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
         :key="`top-${tick}`"
         class="flex flex-col items-center"
       >
-        <span class="h-1.5 w-px bg-white/15" />
+        <span class="h-1.5 w-px bg-slate-400/20" />
       </div>
     </div>
 
@@ -23,7 +23,7 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
         :key="`bot-${tick}`"
         class="flex flex-col items-center"
       >
-        <span class="h-1.5 w-px bg-white/15" />
+        <span class="h-1.5 w-px bg-slate-400/20" />
       </div>
     </div>
 
@@ -34,8 +34,8 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
         :key="`left-${tick}`"
         class="flex items-center"
       >
-        <span class="h-px w-1.5 bg-white/15" />
-        <span class="font-numeric ml-1 text-[8px] tracking-wider text-white/20">
+        <span class="h-px w-1.5 bg-slate-400/20" />
+        <span class="font-numeric ml-1 text-[8px] tracking-wider text-slate-400/30">
           {{ String(tick).padStart(3, '0') }}
         </span>
       </div>
@@ -48,7 +48,7 @@ const verticalTicks = Array.from({ length: 9 }, (_, idx) => idx * 100)
         :key="`right-${tick}`"
         class="flex items-center"
       >
-        <span class="h-px w-1.5 bg-white/15" />
+        <span class="h-px w-1.5 bg-slate-400/20" />
       </div>
     </div>
 

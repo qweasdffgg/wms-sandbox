@@ -37,21 +37,21 @@ export function createEpoxyFloorTexture(topology: WarehouseTopology): THREE.Canv
     const sx = width / topology.totalLengthXMm
     const sz = height / topology.totalDepthZMm
 
-    // Medium-bright clean industrial light-charcoal epoxy concrete (#2B384A)
-    ctx.fillStyle = '#2B384A'
+    // Medium-bright clean industrial light-charcoal epoxy concrete (#2E3C4F)
+    ctx.fillStyle = '#2E3C4F'
     ctx.fillRect(0, 0, width, height)
 
     const rand = makeDeterministicRand(7001)
     for (let i = 0; i < 4800; i += 1) {
       const gx = Math.floor(rand() * width)
       const gy = Math.floor(rand() * height)
-      const v = 34 + Math.floor(rand() * 16)
-      ctx.fillStyle = `rgba(${v + 4}, ${v + 12}, ${v + 24}, 0.28)`
+      const v = 38 + Math.floor(rand() * 16)
+      ctx.fillStyle = `rgba(${v + 4}, ${v + 12}, ${v + 24}, 0.26)`
       ctx.fillRect(gx, gy, 3, 2)
     }
 
     // Crisp sealed concrete expansion joint grid (every 2000mm)
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.06)'
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.075)'
     ctx.lineWidth = 1
     for (let x = 0; x <= topology.totalLengthXMm; x += 2000) {
       const px = Math.round(x * sx) + 0.5
@@ -285,7 +285,7 @@ export function createLogisticsParkConcreteTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')
 
   if (ctx) {
-    ctx.fillStyle = '#243040'
+    ctx.fillStyle = '#273446'
     ctx.fillRect(0, 0, size, size)
 
     const rand = makeDeterministicRand(3347)
@@ -294,7 +294,7 @@ export function createLogisticsParkConcreteTexture(): THREE.CanvasTexture {
     for (let y = 0; y < size; y += tile) {
       for (let x = 0; x < size; x += tile) {
         const delta = Math.floor((rand() - 0.5) * 2)
-        ctx.fillStyle = `rgb(${36 + delta}, ${48 + delta}, ${64 + delta})`
+        ctx.fillStyle = `rgb(${39 + delta}, ${52 + delta}, ${70 + delta})`
         ctx.fillRect(x, y, tile, tile)
       }
     }
@@ -344,34 +344,34 @@ export function createTrailerCorrugatedTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')
 
   if (ctx) {
-    // Matte light cool-gray aluminum body
+    // Brushed cool-aluminum body (toned so ACESFilmic preserves crisp rib definition without blowing out to white)
     const grad = ctx.createLinearGradient(0, 0, 0, height)
-    grad.addColorStop(0, '#D4DCE6')
-    grad.addColorStop(0.55, '#C4CFD9')
-    grad.addColorStop(1, '#AEB9C7')
+    grad.addColorStop(0, '#B8C5D4')
+    grad.addColorStop(0.55, '#A6B5C8')
+    grad.addColorStop(1, '#93A3B8')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, width, height)
 
     // Fine vertical corrugated side ribs
     for (let x = 0; x < width; x += 12) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)'
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
       ctx.fillRect(x, 8, 2, height - 24)
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.12)'
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)'
       ctx.fillRect(x + 3, 8, 2, height - 24)
     }
 
     // Top & bottom extruded aluminum rail trims
-    ctx.fillStyle = '#94A3B8'
+    ctx.fillStyle = '#7E90A6'
     ctx.fillRect(0, 0, width, 10)
     ctx.fillRect(0, height - 16, width, 16)
 
     // Restrained corporate slate-blue band
-    ctx.fillStyle = 'rgba(30, 58, 95, 0.72)'
+    ctx.fillStyle = 'rgba(30, 58, 95, 0.78)'
     ctx.fillRect(0, height * 0.48, width, 18)
 
     // Bottom retroreflective DOT-style safety tape
     for (let x = 10; x < width - 10; x += 28) {
-      ctx.fillStyle = x % 56 === 10 ? '#E2E8F0' : '#D97706'
+      ctx.fillStyle = x % 56 === 10 ? '#CBD5E1' : '#D97706'
       ctx.fillRect(x, height - 12, 16, 5)
     }
   }
@@ -395,11 +395,19 @@ export function createCartonTexture(): THREE.CanvasTexture {
   if (ctx) {
     // Rich authentic kraft cardboard gradient
     const grad = ctx.createLinearGradient(0, 0, size, size)
-    grad.addColorStop(0, '#B08C64')
-    grad.addColorStop(0.5, '#A07C56')
-    grad.addColorStop(1, '#8C6B48')
+    grad.addColorStop(0, '#B8946B')
+    grad.addColorStop(0.5, '#A6825C')
+    grad.addColorStop(1, '#91704C')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, size, size)
+
+    // Subtle horizontal corrugated flute micro-ribbing
+    for (let y = 8; y < size - 8; y += 8) {
+      ctx.fillStyle = 'rgba(255, 248, 235, 0.035)'
+      ctx.fillRect(6, y, size - 12, 2)
+      ctx.fillStyle = 'rgba(42, 26, 12, 0.045)'
+      ctx.fillRect(6, y + 3, size - 12, 2)
+    }
 
     const rand = makeDeterministicRand(5151)
     for (let i = 0; i < 1400; i += 1) {
@@ -503,25 +511,30 @@ export function createRouteChevronTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')
 
   if (ctx) {
-    // Translucent emerald base ribbon
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.65)'
-    ctx.fillRect(0, 8, width, height - 16)
+    ctx.clearRect(0, 0, width, height)
+    // Translucent emerald base ribbon with subtle horizontal sheen (clean alpha boundary for LessDepth anti-overlap)
+    const ribbonGrad = ctx.createLinearGradient(0, 6, 0, height - 6)
+    ribbonGrad.addColorStop(0, 'rgba(16, 185, 129, 0.76)')
+    ribbonGrad.addColorStop(0.5, 'rgba(16, 185, 129, 0.62)')
+    ribbonGrad.addColorStop(1, 'rgba(16, 185, 129, 0.76)')
+    ctx.fillStyle = ribbonGrad
+    ctx.fillRect(0, 6, width, height - 12)
 
-    // Crisp bright edge rails
-    ctx.fillStyle = 'rgba(167, 243, 208, 0.92)'
-    ctx.fillRect(0, 8, width, 4)
-    ctx.fillRect(0, height - 12, width, 4)
+    // Crisp bright architectural edge rails
+    ctx.fillStyle = 'rgba(167, 243, 208, 0.95)'
+    ctx.fillRect(0, 6, width, 3.5)
+    ctx.fillRect(0, height - 9.5, width, 3.5)
 
     // Repeating forward directional chevrons (+U direction)
     ctx.strokeStyle = '#ECFDF5'
-    ctx.lineWidth = 5
+    ctx.lineWidth = 4.5
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     for (const cx of [32, 96]) {
       ctx.beginPath()
-      ctx.moveTo(cx - 12, 19)
+      ctx.moveTo(cx - 11, 18)
       ctx.lineTo(cx + 8, height / 2)
-      ctx.lineTo(cx - 12, height - 19)
+      ctx.lineTo(cx - 11, height - 18)
       ctx.stroke()
     }
   }

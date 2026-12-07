@@ -15,8 +15,18 @@ interface BoxInstanceSpec {
   readonly colorHex: number
 }
 
+interface TruckPartSpec {
+  readonly px: number
+  readonly py: number
+  readonly pz: number
+  readonly sx: number
+  readonly sy: number
+  readonly sz: number
+  readonly hex?: number
+  readonly useCabColor?: boolean
+}
+
 interface DockingSemiTruck {
-  readonly group: THREE.Group
   readonly side: 'west' | 'east'
   readonly bayIndex: number
   readonly dockX: number
@@ -24,6 +34,7 @@ interface DockingSemiTruck {
   readonly dockZ: number
   readonly cycleDuration: number
   phaseTime: number
+  currentX: number
   doorOpenRatio: number
 }
 
@@ -32,156 +43,79 @@ export interface DockDoorStateSnapshot {
   readonly eastOpenRatios: readonly [number, number, number]
 }
 
-/**
- * High-proportion architectural Japanese semi-trailer box truck:
- * - Matte light-gray ribbed aluminum 40ft box trailer
- * - Streamlined tractor cab with aero deflector, bumper, grille, dark panoramic glass & mirrors
- * - Multi-axle steel rims & heavy rubber tires, headlights & red tail lamps
- * - Batched cleanly into 5 lightweight draw calls per truck
- */
-function buildArchitecturalSemiTruck(
-  cabColorHex: number,
-  sharedGeos: {
-    box: THREE.BoxGeometry
-    wheel: THREE.CylinderGeometry
-  },
-  sharedMats: {
-    trailer: THREE.MeshStandardMaterial
-    body: THREE.MeshStandardMaterial
-    rubber: THREE.MeshStandardMaterial
-    glass: THREE.MeshStandardMaterial
-    lights: THREE.MeshBasicMaterial
-  },
-): THREE.Group {
-  const truck = new THREE.Group()
-  const dummy = new THREE.Object3D()
-  const color = new THREE.Color()
+// Local orientation: +X is FORWARD (tractor cab nose), -X is REAR (dock doors)
+const TRUCK_TRAILER_PART: readonly [number, number, number, number, number, number] = [
+  -1.25, 2.42, 0, 9.6, 2.82, 2.48,
+]
 
-  // Local orientation: +X is FORWARD (tractor cab nose), -X is REAR (dock doors)
-  // 1. Ribbed matte light-gray 40ft box trailer -> 1 DrawCall
-  const trailer = new THREE.Mesh(sharedGeos.box, sharedMats.trailer)
-  trailer.scale.set(9.6, 2.82, 2.48)
-  trailer.position.set(-1.25, 2.46, 0)
-  trailer.castShadow = true
-  trailer.receiveShadow = true
-  truck.add(trailer)
+const TRUCK_BODY_PARTS: readonly TruckPartSpec[] = [
+  // Heavy steel under-chassis rail & rear ICC bumper
+  { px: -0.1, py: 0.84, pz: 0, sx: 11.8, sy: 0.36, sz: 1.98, hex: 0x1e293b },
+  { px: -5.95, py: 0.61, pz: 0, sx: 0.16, sy: 0.24, sz: 2.38, hex: 0x334155 },
+  // Main flat-nose Japanese tractor cab
+  { px: 4.88, py: 2.08, pz: 0, sx: 2.32, sy: 2.38, sz: 2.38, useCabColor: true },
+  // Streamlined aero roof deflector fairing
+  { px: 4.55, py: 3.51, pz: 0, sx: 1.56, sy: 0.56, sz: 2.18, useCabColor: true },
+  // Front dark slate bumper & slatted radiator grille
+  { px: 6.08, py: 0.92, pz: 0, sx: 0.22, sy: 0.48, sz: 2.42, hex: 0x1e293b },
+  { px: 6.04, py: 1.5, pz: 0, sx: 0.12, sy: 0.56, sz: 1.84, hex: 0x0f172a },
+  // Side aerodynamic mirrors
+  { px: 5.72, py: 2.34, pz: -1.34, sx: 0.18, sy: 0.52, sz: 0.12, hex: 0x1e293b },
+  { px: 5.72, py: 2.34, pz: 1.34, sx: 0.18, sy: 0.52, sz: 0.12, hex: 0x1e293b },
+  // Aluminum fuel tank cylinders along chassis flanks
+  { px: 2.6, py: 0.74, pz: -0.96, sx: 1.45, sy: 0.46, sz: 0.42, hex: 0x94a3b8 },
+  { px: 2.6, py: 0.74, pz: 0.96, sx: 1.45, sy: 0.46, sz: 0.42, hex: 0x94a3b8 },
+]
 
-  // 2. Structural tractor cab, aero fairing, front bumper, grille, chassis rails & mirrors -> 1 DrawCall
-  const parts: readonly {
-    px: number
-    py: number
-    pz: number
-    sx: number
-    sy: number
-    sz: number
-    hex: number
-  }[] = [
-    // Heavy steel under-chassis rail & rear ICC bumper
-    { px: -0.1, py: 0.88, pz: 0, sx: 11.8, sy: 0.36, sz: 1.98, hex: 0x1e293b },
-    { px: -5.95, py: 0.65, pz: 0, sx: 0.16, sy: 0.24, sz: 2.38, hex: 0x334155 },
-    // Main flat-nose Japanese tractor cab
-    { px: 4.88, py: 2.12, pz: 0, sx: 2.32, sy: 2.38, sz: 2.38, hex: cabColorHex },
-    // Streamlined aero roof deflector fairing
-    { px: 4.55, py: 3.55, pz: 0, sx: 1.56, sy: 0.56, sz: 2.18, hex: cabColorHex },
-    // Front dark slate bumper & slatted radiator grille
-    { px: 6.08, py: 0.96, pz: 0, sx: 0.22, sy: 0.48, sz: 2.42, hex: 0x1e293b },
-    { px: 6.04, py: 1.54, pz: 0, sx: 0.12, sy: 0.56, sz: 1.84, hex: 0x0f172a },
-    // Side aerodynamic mirrors
-    { px: 5.72, py: 2.38, pz: -1.34, sx: 0.18, sy: 0.52, sz: 0.12, hex: 0x1e293b },
-    { px: 5.72, py: 2.38, pz: 1.34, sx: 0.18, sy: 0.52, sz: 0.12, hex: 0x1e293b },
-    // Aluminum fuel tank cylinders along chassis flanks
-    { px: 2.6, py: 0.78, pz: -0.96, sx: 1.45, sy: 0.46, sz: 0.42, hex: 0x94a3b8 },
-    { px: 2.6, py: 0.78, pz: 0.96, sx: 1.45, sy: 0.46, sz: 0.42, hex: 0x94a3b8 },
-  ]
-  const bodyInst = new THREE.InstancedMesh(sharedGeos.box, sharedMats.body, parts.length)
-  bodyInst.castShadow = true
-  bodyInst.receiveShadow = true
-  for (let i = 0; i < parts.length; i += 1) {
-    const p = parts[i]!
-    dummy.position.set(p.px, p.py, p.pz)
-    dummy.scale.set(p.sx, p.sy, p.sz)
-    dummy.updateMatrix()
-    bodyInst.setMatrixAt(i, dummy.matrix)
-    color.setHex(p.hex)
-    bodyInst.setColorAt(i, color)
-  }
-  bodyInst.instanceMatrix.needsUpdate = true
-  if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true
-  truck.add(bodyInst)
+const TRUCK_GLASS_PARTS: readonly (readonly [number, number, number, number, number, number])[] = [
+  [6.02, 2.48, 0, 0.12, 0.88, 2.16],
+  [5.1, 2.48, -1.2, 1.12, 0.72, 0.08],
+  [5.1, 2.48, 1.2, 1.12, 0.72, 0.08],
+]
 
-  // 3. Tinted panoramic windshield + side door glass -> 1 DrawCall
-  const glassInst = new THREE.InstancedMesh(sharedGeos.box, sharedMats.glass, 3)
-  const glassParts: readonly [number, number, number, number, number, number][] = [
-    [6.02, 2.52, 0, 0.12, 0.88, 2.16],
-    [5.1, 2.52, -1.2, 1.12, 0.72, 0.08],
-    [5.1, 2.52, 1.2, 1.12, 0.72, 0.08],
-  ]
-  for (let i = 0; i < glassParts.length; i += 1) {
-    const g = glassParts[i]!
-    dummy.position.set(g[0], g[1], g[2])
-    dummy.scale.set(g[3], g[4], g[5])
-    dummy.updateMatrix()
-    glassInst.setMatrixAt(i, dummy.matrix)
-  }
-  glassInst.instanceMatrix.needsUpdate = true
-  truck.add(glassInst)
+const TRUCK_LIGHT_PARTS: readonly {
+  px: number
+  py: number
+  pz: number
+  sx: number
+  sy: number
+  sz: number
+  hex: number
+}[] = [
+  { px: 6.18, py: 1.02, pz: -0.86, sx: 0.08, sy: 0.18, sz: 0.34, hex: 0xf8fafc },
+  { px: 6.18, py: 1.02, pz: 0.86, sx: 0.08, sy: 0.18, sz: 0.34, hex: 0xf8fafc },
+  { px: -6.08, py: 0.92, pz: -0.92, sx: 0.08, sy: 0.18, sz: 0.32, hex: 0xdc2626 },
+  { px: -6.08, py: 0.92, pz: 0.92, sx: 0.08, sy: 0.18, sz: 0.32, hex: 0xdc2626 },
+]
 
-  // 4. Clean LED headlights (+X) & rear tail lamps (-X) -> 1 DrawCall
-  const lightsInst = new THREE.InstancedMesh(sharedGeos.box, sharedMats.lights, 4)
-  const lightSpecs: readonly {
-    px: number
-    py: number
-    pz: number
-    sx: number
-    sy: number
-    sz: number
-    hex: number
-  }[] = [
-    { px: 6.18, py: 1.06, pz: -0.86, sx: 0.08, sy: 0.18, sz: 0.34, hex: 0xf8fafc },
-    { px: 6.18, py: 1.06, pz: 0.86, sx: 0.08, sy: 0.18, sz: 0.34, hex: 0xf8fafc },
-    { px: -6.08, py: 0.96, pz: -0.92, sx: 0.08, sy: 0.18, sz: 0.32, hex: 0xdc2626 },
-    { px: -6.08, py: 0.96, pz: 0.92, sx: 0.08, sy: 0.18, sz: 0.32, hex: 0xdc2626 },
-  ]
-  for (let i = 0; i < lightSpecs.length; i += 1) {
-    const l = lightSpecs[i]!
-    dummy.position.set(l.px, l.py, l.pz)
-    dummy.scale.set(l.sx, l.sy, l.sz)
-    dummy.updateMatrix()
-    lightsInst.setMatrixAt(i, dummy.matrix)
-    color.setHex(l.hex)
-    lightsInst.setColorAt(i, color)
-  }
-  lightsInst.instanceMatrix.needsUpdate = true
-  if (lightsInst.instanceColor) lightsInst.instanceColor.needsUpdate = true
-  truck.add(lightsInst)
+const TRUCK_AXLE_OFFSETS = [-4.65, -3.35, 3.15, 5.12] as const
+const TRUCK_WHEEL_Z_OFFSETS = [-1.14, 1.14] as const
 
-  // 5. Four axles (8 tires + silver steel wheel hubs) -> 1 DrawCall
-  const axleOffsets = [-4.65, -3.35, 3.15, 5.12] as const
-  const wheelInst = new THREE.InstancedMesh(sharedGeos.wheel, sharedMats.rubber, axleOffsets.length * 2)
-  wheelInst.castShadow = true
-  let wIdx = 0
-  for (const ax of axleOffsets) {
-    for (const wz of [-1.14, 1.14]) {
-      dummy.position.set(ax, 0.48, wz)
-      dummy.scale.set(1, 1, 1)
-      dummy.updateMatrix()
-      wheelInst.setMatrixAt(wIdx, dummy.matrix)
-      wIdx += 1
-    }
-  }
-  wheelInst.instanceMatrix.needsUpdate = true
-  truck.add(wheelInst)
-
-  return truck
+function makeLocalBoxMatrix(
+  px: number,
+  py: number,
+  pz: number,
+  sx: number,
+  sy: number,
+  sz: number,
+): THREE.Matrix4 {
+  const mat = new THREE.Matrix4()
+  mat.compose(
+    new THREE.Vector3(px, py, pz),
+    new THREE.Quaternion(),
+    new THREE.Vector3(sx, sy, sz),
+  )
+  return mat
 }
 
 /**
  * Modern Architectural Logistics Park Yard (Prologis / GLP Style):
  * - Clean hardened concrete pad with crisp white dock stalls, flow arrows, yellow safety bollards,
- *   low minimalist perimeter fencing & understated landscaping strips (zero distracting pixel skyscrapers!)
+ *   low minimalist perimeter fencing & understated landscaping strips (zero distracting pixel skyscrapers)
  * - Soft dark slate-blue horizon fade keeping 100% visual focus on the warehouse digital twin
- * - Detailed semi-trailer trucks cleanly docked at outer loading bays (unobstructed 3/4 sightline)
- *   with rubber dock bumpers and recessed steel hydraulic dock levelers
+ * - 4 detailed semi-trailer trucks cleanly docked at outer loading bays (unobstructed 3/4 sightline),
+ *   batched across all 4 trucks into exactly 5 shared InstancedMeshes (trailers, bodies, glass, lights, wheels)
+ *   with zero per-frame allocations in updateAnimation().
  */
 export class YardEnvironment {
   public readonly group = new THREE.Group()
@@ -189,8 +123,40 @@ export class YardEnvironment {
   private readonly dockingTrucks: DockingSemiTruck[] = []
   private readonly bayZPositions: readonly [number, number, number]
 
+  // 5 shared InstancedMeshes across all 4 semi-trucks (replaces 4 x 5 = 20 DrawCalls with 5!)
+  private readonly trailersInst: THREE.InstancedMesh
+  private readonly bodiesInst: THREE.InstancedMesh
+  private readonly glassInst: THREE.InstancedMesh
+  private readonly lightsInst: THREE.InstancedMesh
+  private readonly wheelsInst: THREE.InstancedMesh
+
+  // Precomputed local part matrices (immutable after construction)
+  private readonly trailerLocalMatrix: THREE.Matrix4
+  private readonly bodyLocalMatrices: readonly THREE.Matrix4[]
+  private readonly glassLocalMatrices: readonly THREE.Matrix4[]
+  private readonly lightLocalMatrices: readonly THREE.Matrix4[]
+  private readonly wheelLocalMatrices: readonly THREE.Matrix4[]
+
+  // Reusable zero-GC scratch math & door snapshot buffers
+  private readonly scratchTruckMatrix = new THREE.Matrix4()
+  private readonly scratchPartMatrix = new THREE.Matrix4()
+  private readonly scratchPos = new THREE.Vector3()
+  private readonly scratchQuatEast = new THREE.Quaternion()
+  private readonly scratchQuatWest = new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(0, 1, 0),
+    Math.PI,
+  )
+  private readonly scratchScaleOne = new THREE.Vector3(1, 1, 1)
+  private readonly westDoorRatios: [number, number, number] = [0, 0, 0]
+  private readonly eastDoorRatios: [number, number, number] = [0, 0, 0]
+  private readonly doorSnapshot: DockDoorStateSnapshot
+
   public constructor(topology: WarehouseTopology) {
     this.group.name = 'yard-environment-architectural'
+    this.doorSnapshot = {
+      westOpenRatios: this.westDoorRatios,
+      eastOpenRatios: this.eastDoorRatios,
+    }
 
     const lenM = topology.totalLengthXMm / 1000
     const depthM = topology.totalDepthZMm / 1000
@@ -205,17 +171,17 @@ export class YardEnvironment {
     const trailerTex = createTrailerCorrugatedTexture()
     const trailerMat = new THREE.MeshStandardMaterial({
       map: trailerTex,
-      roughness: 0.48,
-      metalness: 0.26,
+      roughness: 0.44,
+      metalness: 0.28,
     })
     const truckBodyMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.38,
-      metalness: 0.42,
+      roughness: 0.34,
+      metalness: 0.38,
     })
     const rubberMat = new THREE.MeshStandardMaterial({
       color: 0x111827,
-      roughness: 0.9,
+      roughness: 0.88,
       metalness: 0.08,
     })
     const glassMat = new THREE.MeshStandardMaterial({
@@ -239,12 +205,13 @@ export class YardEnvironment {
     // -----------------------------------------------------------------------
     // 1. Far Deep Cold Slate Ground Plane (cleanly dissolves into #0E1624 fog)
     // -----------------------------------------------------------------------
-    const horizonGeo = new THREE.PlaneGeometry(760, 760)
+    const horizonGeo = new THREE.PlaneGeometry(780, 780)
     horizonGeo.rotateX(-Math.PI / 2)
     const horizonMat = new THREE.MeshStandardMaterial({
-      color: 0x101929,
-      roughness: 0.94,
-      metalness: 0.04,
+      color: 0x0b1220,
+      roughness: 0.98,
+      metalness: 0.0,
+      envMapIntensity: 0.12,
     })
     const horizonMesh = new THREE.Mesh(horizonGeo, horizonMat)
     horizonMesh.position.set(centerX, -0.32, centerZ)
@@ -257,12 +224,13 @@ export class YardEnvironment {
     const yardW = lenM + 72
     const yardD = depthM + 42
     const concreteTex = createLogisticsParkConcreteTexture()
+    concreteTex.repeat.set(Math.max(2, Math.round(yardW / 34)), Math.max(2, Math.round(yardD / 32)))
     const concreteGeo = new THREE.PlaneGeometry(yardW, yardD)
     concreteGeo.rotateX(-Math.PI / 2)
     const concreteMat = new THREE.MeshStandardMaterial({
       map: concreteTex,
-      roughness: 0.84,
-      metalness: 0.05,
+      roughness: 0.86,
+      metalness: 0.04,
     })
     const concreteMesh = new THREE.Mesh(concreteGeo, concreteMat)
     concreteMesh.position.set(centerX, -0.04, centerZ)
@@ -394,7 +362,6 @@ export class YardEnvironment {
       colorHex: 0x94a3b8,
     })
     for (let ax = 8; ax <= lenM - 8; ax += 18) {
-      // Crisp white straight lane flow markers
       markingBoxes.push({
         cx: ax,
         cy: -0.025,
@@ -423,7 +390,6 @@ export class YardEnvironment {
       { cx: yardMaxX - 2.2, cz: centerZ, sx: 2.6, sz: yardD - 10 },
     ]
     for (const g of greenStrips) {
-      // Concrete curb frame
       siteBoxes.push({
         cx: g.cx,
         cy: 0.14,
@@ -433,7 +399,6 @@ export class YardEnvironment {
         sz: g.sz + 0.35,
         colorHex: 0x3b495e,
       })
-      // Muted modern sage-slate minimalist groundcover
       siteBoxes.push({
         cx: g.cx,
         cy: 0.22,
@@ -462,18 +427,18 @@ export class YardEnvironment {
       siteBoxes.push({ cx: px, cy: fenceH / 2, cz: yardMaxZ - 0.5, sx: 0.1, sy: fenceH, sz: 0.1, colorHex: 0x475569 })
     }
 
-    // Ultra-subtle distant minimalist port horizon silhouette far into the fog (zero glowing pixel windows!)
+    // Ultra-subtle distant low-rise logistics horizon bands deep in the fog (zero glowing skyscrapers)
     for (let i = 0; i < 6; i += 1) {
-      const bx = centerX - 140 + i * 56
-      const bh = 8 + (i % 3) * 5
+      const bx = centerX - 145 + i * 58
+      const bh = 6.5 + (i % 3) * 3.2
       siteBoxes.push({
         cx: bx,
-        cy: bh / 2 - 0.3,
-        cz: -145 - (i % 2) * 24,
-        sx: 32,
+        cy: bh / 2 - 0.32,
+        cz: -162 - (i % 2) * 26,
+        sx: 36,
         sy: bh,
         sz: 16,
-        colorHex: 0x152236,
+        colorHex: 0x131f32,
       })
     }
 
@@ -492,43 +457,119 @@ export class YardEnvironment {
     this.disposables.push(siteMat, markMat)
 
     // -----------------------------------------------------------------------
-    // 4. 4 Refined Semi-Trailer Trucks Cleanly Docked at Outer Loading Bays
+    // 4. 4 Refined Semi-Trailer Trucks Batched into 5 Shared InstancedMeshes
     //    (West Receiving bays 0, 1, 2 + Far-Back East Shipping bay 0 -> NEVER obstructs 3/4 view!)
     // -----------------------------------------------------------------------
-    const sharedGeos = { box: unitBoxGeo, wheel: wheelGeo }
-    const sharedMats = {
-      trailer: trailerMat,
-      body: truckBodyMat,
-      rubber: rubberMat,
-      glass: glassMat,
-      lights: truckLightsMat,
-    }
-
     const dockTruckSpecs: readonly {
       side: 'west' | 'east'
       bayIndex: number
       phaseOffset: number
       cabColor: number
     }[] = [
-      { side: 'west', bayIndex: 0, phaseOffset: 3, cabColor: 0xe2e8f0 },
-      { side: 'west', bayIndex: 1, phaseOffset: 11, cabColor: 0xf1f5f9 },
-      { side: 'west', bayIndex: 2, phaseOffset: 24, cabColor: 0xdbeafe },
-      { side: 'east', bayIndex: 0, phaseOffset: 8, cabColor: 0xe2e8f0 },
+      { side: 'west', bayIndex: 0, phaseOffset: 3, cabColor: 0xcbd5e1 },
+      { side: 'west', bayIndex: 1, phaseOffset: 11, cabColor: 0xdbe3ec },
+      { side: 'west', bayIndex: 2, phaseOffset: 24, cabColor: 0xc2d4e8 },
+      { side: 'east', bayIndex: 0, phaseOffset: 8, cabColor: 0xcbd5e1 },
     ]
 
-    for (const spec of dockTruckSpecs) {
-      const truck = buildArchitecturalSemiTruck(spec.cabColor, sharedGeos, sharedMats)
+    const truckCount = dockTruckSpecs.length
+
+    this.trailerLocalMatrix = makeLocalBoxMatrix(
+      TRUCK_TRAILER_PART[0],
+      TRUCK_TRAILER_PART[1],
+      TRUCK_TRAILER_PART[2],
+      TRUCK_TRAILER_PART[3],
+      TRUCK_TRAILER_PART[4],
+      TRUCK_TRAILER_PART[5],
+    )
+    this.bodyLocalMatrices = TRUCK_BODY_PARTS.map((p) =>
+      makeLocalBoxMatrix(p.px, p.py, p.pz, p.sx, p.sy, p.sz),
+    )
+    this.glassLocalMatrices = TRUCK_GLASS_PARTS.map((g) =>
+      makeLocalBoxMatrix(g[0], g[1], g[2], g[3], g[4], g[5]),
+    )
+    this.lightLocalMatrices = TRUCK_LIGHT_PARTS.map((l) =>
+      makeLocalBoxMatrix(l.px, l.py, l.pz, l.sx, l.sy, l.sz),
+    )
+    const wheelMats: THREE.Matrix4[] = []
+    for (const ax of TRUCK_AXLE_OFFSETS) {
+      for (const wz of TRUCK_WHEEL_Z_OFFSETS) {
+        // Radius 0.46 at y = 0.42 -> wheel bottom sits flush on concrete apron at y = -0.04m
+        wheelMats.push(makeLocalBoxMatrix(ax, 0.42, wz, 1, 1, 1))
+      }
+    }
+    this.wheelLocalMatrices = wheelMats
+
+    // Create the 5 shared InstancedMeshes across all 4 trucks
+    this.trailersInst = new THREE.InstancedMesh(unitBoxGeo, trailerMat, truckCount)
+    this.trailersInst.name = 'yard-trucks-trailers'
+    this.trailersInst.castShadow = true
+    this.trailersInst.receiveShadow = true
+    this.trailersInst.frustumCulled = false
+
+    this.bodiesInst = new THREE.InstancedMesh(
+      unitBoxGeo,
+      truckBodyMat,
+      truckCount * TRUCK_BODY_PARTS.length,
+    )
+    this.bodiesInst.name = 'yard-trucks-bodies'
+    this.bodiesInst.castShadow = true
+    this.bodiesInst.receiveShadow = true
+    this.bodiesInst.frustumCulled = false
+
+    this.glassInst = new THREE.InstancedMesh(
+      unitBoxGeo,
+      glassMat,
+      truckCount * TRUCK_GLASS_PARTS.length,
+    )
+    this.glassInst.name = 'yard-trucks-glass'
+    this.glassInst.castShadow = false
+    this.glassInst.receiveShadow = true
+    this.glassInst.frustumCulled = false
+
+    this.lightsInst = new THREE.InstancedMesh(
+      unitBoxGeo,
+      truckLightsMat,
+      truckCount * TRUCK_LIGHT_PARTS.length,
+    )
+    this.lightsInst.name = 'yard-trucks-lights'
+    this.lightsInst.castShadow = false
+    this.lightsInst.receiveShadow = false
+    this.lightsInst.frustumCulled = false
+
+    this.wheelsInst = new THREE.InstancedMesh(
+      wheelGeo,
+      rubberMat,
+      truckCount * this.wheelLocalMatrices.length,
+    )
+    this.wheelsInst.name = 'yard-trucks-wheels'
+    this.wheelsInst.castShadow = false
+    this.wheelsInst.receiveShadow = true
+    this.wheelsInst.frustumCulled = false
+
+    const initColor = new THREE.Color()
+    for (let tIdx = 0; tIdx < truckCount; tIdx += 1) {
+      const spec = dockTruckSpecs[tIdx]!
       const isEast = spec.side === 'east'
       const dockX = isEast ? lenM + 9.6 : -9.6
-      const laneX = isEast ? lenM + 22.5 : -22.5
+      const laneX = isEast ? lenM + 16.5 : -16.5
       const dockZ = this.bayZPositions[spec.bayIndex] ?? centerZ
 
-      truck.rotation.y = isEast ? 0 : Math.PI
-      truck.position.set(dockX, 0, dockZ)
-      this.group.add(truck)
+      // Set static per-instance colors for body parts and lights
+      const bodyOffset = tIdx * TRUCK_BODY_PARTS.length
+      for (let j = 0; j < TRUCK_BODY_PARTS.length; j += 1) {
+        const p = TRUCK_BODY_PARTS[j]!
+        initColor.setHex(p.useCabColor ? spec.cabColor : (p.hex ?? 0x1e293b))
+        this.bodiesInst.setColorAt(bodyOffset + j, initColor)
+      }
 
-      this.dockingTrucks.push({
-        group: truck,
+      const lightOffset = tIdx * TRUCK_LIGHT_PARTS.length
+      for (let j = 0; j < TRUCK_LIGHT_PARTS.length; j += 1) {
+        initColor.setHex(TRUCK_LIGHT_PARTS[j]!.hex)
+        this.lightsInst.setColorAt(lightOffset + j, initColor)
+      }
+
+      const truck: DockingSemiTruck = {
         side: spec.side,
         bayIndex: spec.bayIndex,
         dockX,
@@ -536,9 +577,95 @@ export class YardEnvironment {
         dockZ,
         cycleDuration: 32,
         phaseTime: spec.phaseOffset,
+        currentX: dockX,
         doorOpenRatio: 0,
-      })
+      }
+      this.evaluateTruckCycle(truck)
+      this.dockingTrucks.push(truck)
     }
+
+    if (this.bodiesInst.instanceColor) this.bodiesInst.instanceColor.needsUpdate = true
+    if (this.lightsInst.instanceColor) this.lightsInst.instanceColor.needsUpdate = true
+
+    this.syncTruckInstanceMatrices()
+    this.group.add(
+      this.trailersInst,
+      this.bodiesInst,
+      this.glassInst,
+      this.lightsInst,
+      this.wheelsInst,
+    )
+  }
+
+  private evaluateTruckCycle(d: DockingSemiTruck): boolean {
+    const prevX = d.currentX
+    const t = d.phaseTime / d.cycleDuration
+    // 0..0.60: Docked & loading (shutter open) | 0.60..0.74: Pull out | 0.74..0.84: Staging | 0.84..1.0: Reverse onto bay
+    if (t < 0.6) {
+      d.currentX = d.dockX
+      d.doorOpenRatio = 1
+    } else if (t < 0.74) {
+      const p = (t - 0.6) / 0.14
+      const eased = p * p * (3 - 2 * p)
+      d.currentX = d.dockX + (d.laneX - d.dockX) * eased
+      d.doorOpenRatio = Math.max(0, 1 - p * 2.2)
+    } else if (t < 0.84) {
+      d.currentX = d.laneX
+      d.doorOpenRatio = 0
+    } else {
+      const p = (t - 0.84) / 0.16
+      const eased = p * p * (3 - 2 * p)
+      d.currentX = d.laneX + (d.dockX - d.laneX) * eased
+      d.doorOpenRatio = p > 0.78 ? (p - 0.78) / 0.22 : 0
+    }
+    return Math.abs(d.currentX - prevX) > 1e-4
+  }
+
+  private syncTruckInstanceMatrices(): void {
+    const bodyCount = this.bodyLocalMatrices.length
+    const glassCount = this.glassLocalMatrices.length
+    const lightCount = this.lightLocalMatrices.length
+    const wheelCount = this.wheelLocalMatrices.length
+
+    for (let tIdx = 0; tIdx < this.dockingTrucks.length; tIdx += 1) {
+      const d = this.dockingTrucks[tIdx]!
+      const quat = d.side === 'east' ? this.scratchQuatEast : this.scratchQuatWest
+      this.scratchPos.set(d.currentX, 0, d.dockZ)
+      this.scratchTruckMatrix.compose(this.scratchPos, quat, this.scratchScaleOne)
+
+      this.scratchPartMatrix.multiplyMatrices(this.scratchTruckMatrix, this.trailerLocalMatrix)
+      this.trailersInst.setMatrixAt(tIdx, this.scratchPartMatrix)
+
+      const bodyBase = tIdx * bodyCount
+      for (let j = 0; j < bodyCount; j += 1) {
+        this.scratchPartMatrix.multiplyMatrices(this.scratchTruckMatrix, this.bodyLocalMatrices[j]!)
+        this.bodiesInst.setMatrixAt(bodyBase + j, this.scratchPartMatrix)
+      }
+
+      const glassBase = tIdx * glassCount
+      for (let j = 0; j < glassCount; j += 1) {
+        this.scratchPartMatrix.multiplyMatrices(this.scratchTruckMatrix, this.glassLocalMatrices[j]!)
+        this.glassInst.setMatrixAt(glassBase + j, this.scratchPartMatrix)
+      }
+
+      const lightBase = tIdx * lightCount
+      for (let j = 0; j < lightCount; j += 1) {
+        this.scratchPartMatrix.multiplyMatrices(this.scratchTruckMatrix, this.lightLocalMatrices[j]!)
+        this.lightsInst.setMatrixAt(lightBase + j, this.scratchPartMatrix)
+      }
+
+      const wheelBase = tIdx * wheelCount
+      for (let j = 0; j < wheelCount; j += 1) {
+        this.scratchPartMatrix.multiplyMatrices(this.scratchTruckMatrix, this.wheelLocalMatrices[j]!)
+        this.wheelsInst.setMatrixAt(wheelBase + j, this.scratchPartMatrix)
+      }
+    }
+
+    this.trailersInst.instanceMatrix.needsUpdate = true
+    this.bodiesInst.instanceMatrix.needsUpdate = true
+    this.glassInst.instanceMatrix.needsUpdate = true
+    this.lightsInst.instanceMatrix.needsUpdate = true
+    this.wheelsInst.instanceMatrix.needsUpdate = true
   }
 
   private createInstancedBoxes(
@@ -566,6 +693,7 @@ export class YardEnvironment {
     }
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
     return mesh
   }
 
@@ -573,42 +701,42 @@ export class YardEnvironment {
     if (!isPlaying) return
     const simScale = 0.6 + Math.log2(Math.max(1, speedMultiplier)) * 0.35
 
-    for (const d of this.dockingTrucks) {
+    let anyMoved = false
+    for (let i = 0; i < this.dockingTrucks.length; i += 1) {
+      const d = this.dockingTrucks[i]!
       d.phaseTime = (d.phaseTime + dtSeconds * simScale) % d.cycleDuration
-      const t = d.phaseTime / d.cycleDuration
-      // 0..0.60: Docked & loading (shutter open) | 0.60..0.74: Pull out | 0.74..0.84: Staging | 0.84..1.0: Reverse onto bay
-      if (t < 0.6) {
-        d.group.position.x = d.dockX
-        d.doorOpenRatio = 1
-      } else if (t < 0.74) {
-        const p = (t - 0.6) / 0.14
-        const eased = p * p * (3 - 2 * p)
-        d.group.position.x = d.dockX + (d.laneX - d.dockX) * eased
-        d.doorOpenRatio = Math.max(0, 1 - p * 2.2)
-      } else if (t < 0.84) {
-        d.group.position.x = d.laneX
-        d.doorOpenRatio = 0
-      } else {
-        const p = (t - 0.84) / 0.16
-        const eased = p * p * (3 - 2 * p)
-        d.group.position.x = d.laneX + (d.dockX - d.laneX) * eased
-        d.doorOpenRatio = p > 0.78 ? (p - 0.78) / 0.22 : 0
+      if (this.evaluateTruckCycle(d)) {
+        anyMoved = true
       }
-      d.group.position.z = d.dockZ
+    }
+
+    if (anyMoved) {
+      this.syncTruckInstanceMatrices()
     }
   }
 
   public getDockDoorStates(): DockDoorStateSnapshot {
-    const west: [number, number, number] = [0, 0, 0]
-    const east: [number, number, number] = [0, 0, 0]
-    for (const d of this.dockingTrucks) {
+    this.westDoorRatios[0] = 0
+    this.westDoorRatios[1] = 0
+    this.westDoorRatios[2] = 0
+    this.eastDoorRatios[0] = 0
+    this.eastDoorRatios[1] = 0
+    this.eastDoorRatios[2] = 0
+    for (let i = 0; i < this.dockingTrucks.length; i += 1) {
+      const d = this.dockingTrucks[i]!
       if (d.side === 'west' && d.bayIndex >= 0 && d.bayIndex < 3) {
-        west[d.bayIndex] = Math.max(west[d.bayIndex] ?? 0, d.doorOpenRatio)
+        this.westDoorRatios[d.bayIndex] = Math.max(
+          this.westDoorRatios[d.bayIndex] ?? 0,
+          d.doorOpenRatio,
+        )
       } else if (d.side === 'east' && d.bayIndex >= 0 && d.bayIndex < 3) {
-        east[d.bayIndex] = Math.max(east[d.bayIndex] ?? 0, d.doorOpenRatio)
+        this.eastDoorRatios[d.bayIndex] = Math.max(
+          this.eastDoorRatios[d.bayIndex] ?? 0,
+          d.doorOpenRatio,
+        )
       }
     }
-    return { westOpenRatios: west, eastOpenRatios: east }
+    return this.doorSnapshot
   }
 
   public setVisible(visible: boolean): void {

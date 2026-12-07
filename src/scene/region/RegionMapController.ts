@@ -1,4 +1,4 @@
-import type { Feature, FeatureCollection, LineString, Polygon } from 'geojson'
+import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geojson'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
@@ -29,8 +29,93 @@ const STYLE_PROBE_TIMEOUT_MS = 5000
 
 const OCEAN_NAVY_HEX = '#0B1728'
 const LAND_SLATE_HEX = '#1E2F44'
-const PARK_PINE_HEX = '#193338'
-const URBAN_STEEL_HEX = '#273B52'
+const PARK_PINE_HEX = '#1B353E'
+const URBAN_STEEL_HEX = '#263B54'
+
+// Unified restrained architectural tactical palette
+const EMERALD_HEX = '#10B981'
+const EMERALD_BRIGHT_HEX = '#34D399'
+const EMERALD_PULSE_HEX = '#A7F3D0'
+const AMBER_HEX = '#F59E0B'
+const AMBER_PULSE_HEX = '#FDE68A'
+const ICE_BLUE_HEX = '#38BDF8'
+const ICE_BRIGHT_HEX = '#E0F2FE'
+const CRITICAL_RED_HEX = '#EF4444'
+const CRITICAL_PULSE_HEX = '#FCA5A5'
+
+const FLEET_GEOJSON_MIN_INTERVAL_MS = 13.5
+const PULSE_PAINT_MIN_INTERVAL_MS = 32
+
+type CorridorVisualStatus = 'normal' | 'active' | 'urgent' | 'critical'
+
+interface PrebuiltCorridor {
+  readonly id: string
+  readonly name: string
+  readonly code: string
+  readonly fromHubId: string
+  readonly toHubId: string
+  readonly mutableCoords: [number, number][]
+}
+
+const NATIONAL_CORRIDORS: readonly PrebuiltCorridor[] = JAPAN_HIGHWAY_CORRIDORS.filter(
+  (h) => h.id !== 'HWY-TOKAIDO-DIRECT',
+).map((h) => ({
+  id: h.id,
+  name: h.name,
+  code: h.code,
+  fromHubId: h.fromHubId,
+  toHubId: h.toHubId,
+  mutableCoords: h.coordinates.map(([lon, lat]): [number, number] => [lon, lat]),
+}))
+
+const URBAN_BRANCHES_GEOJSON: FeatureCollection<LineString> = {
+  type: 'FeatureCollection',
+  features: JAPAN_URBAN_BRANCHES.map((branch) => ({
+    type: 'Feature' as const,
+    properties: { id: branch.id, hubId: branch.hubId, name: branch.name },
+    geometry: {
+      type: 'LineString' as const,
+      coordinates: branch.coordinates.map(([lon, lat]) => [lon, lat]),
+    },
+  })),
+}
+
+const SCHEDULED_TRUNK_SHUTTLES: readonly {
+  readonly id: string
+  readonly from: string
+  readonly to: string
+  readonly qty: number
+  readonly initialPhase: number
+}[] = [
+  { id: 'TRK-TRUNK-1', from: 'JP-TYO', to: 'JP-NGO', qty: 36, initialPhase: 0.14 },
+  { id: 'TRK-TRUNK-2', from: 'JP-NGO', to: 'JP-OSA', qty: 28, initialPhase: 0.37 },
+  { id: 'TRK-TRUNK-3', from: 'JP-OSA', to: 'JP-FUK', qty: 24, initialPhase: 0.61 },
+  { id: 'TRK-TRUNK-4', from: 'JP-TYO', to: 'JP-SPK', qty: 32, initialPhase: 0.83 },
+]
+
+function deterministicPhase(key: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return ((hash >>> 0) % 997) / 997
+}
+
+function markCorridorPair(set: Set<string>, fromId: string, toId: string): void {
+  set.add(`${fromId}->${toId}`)
+  set.add(`${toId}->${fromId}`)
+  // Tokaido Direct (TYO <-> OSA) physically traverses Tomei (TYO <-> NGO) + Meishin (NGO <-> OSA)
+  if (
+    (fromId === 'JP-TYO' && toId === 'JP-OSA') ||
+    (fromId === 'JP-OSA' && toId === 'JP-TYO')
+  ) {
+    set.add('JP-TYO->JP-NGO')
+    set.add('JP-NGO->JP-TYO')
+    set.add('JP-NGO->JP-OSA')
+    set.add('JP-OSA->JP-NGO')
+  }
+}
 
 type BasemapTier = 'carto-dark-vector' | 'openfreemap-positron-dark' | 'carto-dark-raster'
 
@@ -64,6 +149,7 @@ export interface RegionMapCallbacks {
 
 interface ActiveVehicleUnit {
   readonly id: string
+  readonly progressKey: string
   readonly kind: 'transfer' | 'urgent-support' | 'urban-delivery'
   readonly routeName: string
   readonly fromHubId: string
@@ -71,7 +157,13 @@ interface ActiveVehicleUnit {
   readonly quantity: number
   readonly speedKmh: number
   readonly coordinates: readonly LngLatTuple[]
-  readonly phase: number
+  readonly ratePerSec: number
+}
+
+interface ActiveCorridorFlow {
+  readonly key: string
+  readonly status: 'active' | 'urgent' | 'critical'
+  readonly coordinates: readonly LngLatTuple[]
   readonly ratePerSec: number
 }
 
@@ -80,6 +172,9 @@ interface HubMarkerBinding {
   readonly marker: maplibregl.Marker
   readonly rootEl: HTMLDivElement
   readonly labelEl: HTMLDivElement
+  lastAccent: string
+  lastLabel: string
+  lastSelected: boolean
 }
 
 function buildDarkRasterFallbackStyle(): maplibregl.StyleSpecification {
@@ -316,7 +411,11 @@ async function resolveBestBasemap(): Promise<ResolvedBasemap> {
   }
 }
 
-function createTruckArrowSprite(primaryHex: string, glowHex: string): ImageData {
+function createTruckArrowSprite(
+  primaryHex: string,
+  highlightHex: string,
+  glowHex: string,
+): ImageData {
   const size = 48
   const canvas = document.createElement('canvas')
   canvas.width = size
@@ -328,8 +427,9 @@ function createTruckArrowSprite(primaryHex: string, glowHex: string): ImageData 
 
   ctx.clearRect(0, 0, size, size)
 
-  const grad = ctx.createRadialGradient(24, 24, 3, 24, 24, 22)
+  const grad = ctx.createRadialGradient(24, 24, 3, 24, 24, 21)
   grad.addColorStop(0, glowHex)
+  grad.addColorStop(0.6, 'rgba(11, 23, 40, 0.08)')
   grad.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, size, size)
@@ -337,20 +437,30 @@ function createTruckArrowSprite(primaryHex: string, glowHex: string): ImageData 
   ctx.save()
   ctx.translate(24, 24)
   ctx.fillStyle = primaryHex
-  ctx.strokeStyle = '#0B1728'
+  ctx.strokeStyle = OCEAN_NAVY_HEX
   ctx.lineWidth = 2.2
+  ctx.lineJoin = 'round'
   ctx.beginPath()
   ctx.moveTo(0, -14)
   ctx.lineTo(10, 11)
-  ctx.lineTo(0, 5)
+  ctx.lineTo(0, 5.5)
   ctx.lineTo(-10, 11)
   ctx.closePath()
   ctx.fill()
   ctx.stroke()
 
+  // Crisp inner directional spine for crisp legibility over dark ocean & slate terrain
+  ctx.strokeStyle = highlightHex
+  ctx.lineWidth = 1.6
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(0, -8.5)
+  ctx.lineTo(0, 2.5)
+  ctx.stroke()
+
   ctx.fillStyle = '#FFFFFF'
   ctx.beginPath()
-  ctx.arc(0, -9, 2.2, 0, Math.PI * 2)
+  ctx.arc(0, -9.5, 2.0, 0, Math.PI * 2)
   ctx.fill()
   ctx.restore()
 
@@ -379,6 +489,10 @@ export class RegionMapController {
   private visible = true
   private disposed = false
   private isFlyingToHub = false
+  private pendingDiveHubId: string | null = null
+  private pendingDiveTimeoutId: number | null = null
+  private pendingDiveMoveEndHandler: (() => void) | null = null
+  private diveToken = 0
 
   private isPlaying = true
   private playbackSpeed = 5
@@ -388,10 +502,19 @@ export class RegionMapController {
   private hubTelemetry: Readonly<Record<string, HubNetworkTelemetry>> = {}
   private activeArcs: readonly NetworkCrossHubArc[] = []
   private fleetUnits: ActiveVehicleUnit[] = []
+  private activeCorridorFlows: ActiveCorridorFlow[] = []
+  private readonly vehicleProgress = new Map<string, number>()
+  private readonly corridorFlowProgress = new Map<string, number>()
   private latestVehiclePoses = new Map<string, FleetVehicleTelemetry>()
+  private lastHighwayStatusSignature = ''
+  private hasActivePulsingCorridors = false
+  private stateDirtyWhileHidden = false
+  private installedLayerCount = 15
 
   private rafId: number | null = null
   private lastFrameTime = 0
+  private lastFleetPushMs = 0
+  private lastPulseUpdateMs = 0
   private fpsAccum = 0
   private frameCount = 0
 
@@ -427,12 +550,12 @@ export class RegionMapController {
     const cfg = this.regionPack.mapConfig
     const h = this.container.clientHeight || window.innerHeight || 900
     if (h <= 760) {
-      const zoomOffset = h <= 730 ? 0.42 : 0.28
-      const zoom = Math.max(4.2, Number((cfg.zoom - zoomOffset).toFixed(2)))
+      const zoomOffset = h <= 730 ? 0.37 : 0.25
+      const zoom = Math.max(4.25, Number((cfg.zoom - zoomOffset).toFixed(2)))
       return {
-        center: [cfg.center[0], cfg.center[1] + 0.15],
+        center: [cfg.center[0], cfg.center[1] + 0.1],
         zoom,
-        minZoom: Math.min(cfg.minZoom, zoom - 0.15),
+        minZoom: Math.min(cfg.minZoom, Math.max(4.25, Number((zoom - 0.13).toFixed(2)))),
       }
     }
     return {
@@ -487,6 +610,8 @@ export class RegionMapController {
       const message = raw.error?.message ?? ''
       if (
         sourceId === 'dem' ||
+        sourceId === 'dem-hillshade' ||
+        sourceId === 'dem-terrain' ||
         message.includes('elevation-tiles-prod') ||
         message.includes('terrarium')
       ) {
@@ -506,13 +631,14 @@ export class RegionMapController {
         return
       }
       this.styleReady = true
+      this.lastHighwayStatusSignature = ''
       this.applyTacticalCartographicTheme(map)
       this.installTerrainCoastlinesAndBuildings(map)
       this.installWorldMaskAndTacticalGrid(map)
       this.installTransportLayers(map)
       this.rebuildFleetUnits()
-      this.updateHighwayGeoJson()
-      this.updateFleetGeoJson()
+      this.updateHighwayGeoJson(true)
+      this.pushFleetGeoJson()
       map.resize()
       this.emitProjections()
     })
@@ -562,6 +688,7 @@ export class RegionMapController {
    * and hub markers when switching active RegionPack (e.g. jp-default -> us-default).
    */
   public setRegionPack(nextPack: RegionPack): void {
+    this.cancelPendingHubDive()
     this.regionPack = nextPack
     this.indexHubs(nextPack.hubs)
     if (!this.map) {
@@ -569,7 +696,8 @@ export class RegionMapController {
     }
 
     const cfg = nextPack.mapConfig
-    this.map.setMinZoom(cfg.minZoom)
+    const overviewCam = this.computeOverviewCamera()
+    this.map.setMinZoom(overviewCam.minZoom)
     this.map.setMaxZoom(cfg.maxZoom)
     this.map.setMaxBounds([
       [cfg.maxBounds[0][0], cfg.maxBounds[0][1]],
@@ -625,10 +753,10 @@ export class RegionMapController {
             map.setPaintProperty(layer.id, 'fill-color', PARK_PINE_HEX)
             map.setPaintProperty(layer.id, 'fill-opacity', 0.72)
           } else if (id.includes('building')) {
-            map.setPaintProperty(layer.id, 'fill-color', '#2B3F56')
+            map.setPaintProperty(layer.id, 'fill-color', '#263B54')
           } else if (id.includes('landuse') || id.includes('residential') || sl === 'landuse') {
             map.setPaintProperty(layer.id, 'fill-color', URBAN_STEEL_HEX)
-            map.setPaintProperty(layer.id, 'fill-opacity', 0.78)
+            map.setPaintProperty(layer.id, 'fill-opacity', 0.76)
           } else {
             map.setPaintProperty(layer.id, 'fill-color', LAND_SLATE_HEX)
           }
@@ -636,33 +764,65 @@ export class RegionMapController {
           if (id.includes('boundary_country') || id.includes('admin_0')) {
             map.setLayoutProperty(layer.id, 'visibility', 'none')
           } else if (id.includes('boundary_state') || id.includes('boundary_county') || sl.includes('boundar')) {
-            map.setPaintProperty(layer.id, 'line-color', '#38BDF8')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.16)
+            map.setPaintProperty(layer.id, 'line-color', ICE_BLUE_HEX)
+            map.setPaintProperty(layer.id, 'line-opacity', 0.14)
           } else if (id.includes('waterway') || sl === 'water') {
             map.setPaintProperty(layer.id, 'line-color', '#10243C')
           } else if (id.includes('_case')) {
-            map.setPaintProperty(layer.id, 'line-color', '#0D1B2E')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.65)
-          } else if (id.includes('mot') || id.includes('motorway')) {
-            map.setPaintProperty(layer.id, 'line-color', '#F59E0B')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.68)
-            map.setLayerZoomRange(layer.id, 4.7, 24)
-          } else if (id.includes('trunk')) {
-            map.setPaintProperty(layer.id, 'line-color', '#D97706')
+            map.setPaintProperty(layer.id, 'line-color', '#0C192C')
             map.setPaintProperty(layer.id, 'line-opacity', 0.62)
-            map.setLayerZoomRange(layer.id, 5.2, 24)
+          } else if (id.includes('mot') || id.includes('motorway')) {
+            map.setPaintProperty(layer.id, 'line-color', [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              4.5,
+              '#C78C32',
+              9.5,
+              AMBER_HEX,
+            ])
+            map.setPaintProperty(layer.id, 'line-opacity', [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              4.5,
+              0.46,
+              9.5,
+              0.72,
+            ])
+            map.setLayerZoomRange(layer.id, 4.5, 24)
+          } else if (id.includes('trunk')) {
+            map.setPaintProperty(layer.id, 'line-color', [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              5.0,
+              '#8E6A3A',
+              9.5,
+              '#D97706',
+            ])
+            map.setPaintProperty(layer.id, 'line-opacity', [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              5.0,
+              0.42,
+              9.5,
+              0.66,
+            ])
+            map.setLayerZoomRange(layer.id, 5.0, 24)
           } else if (id.includes('pri') || id.includes('primary')) {
             map.setPaintProperty(layer.id, 'line-color', '#64748B')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.72)
+            map.setPaintProperty(layer.id, 'line-opacity', 0.68)
           } else if (id.includes('sec') || id.includes('secondary')) {
             map.setPaintProperty(layer.id, 'line-color', '#475569')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.68)
+            map.setPaintProperty(layer.id, 'line-opacity', 0.64)
           } else if (id.includes('minor') || id.includes('service') || id.includes('street') || id.includes('road')) {
-            map.setPaintProperty(layer.id, 'line-color', '#3B4F66')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.68)
+            map.setPaintProperty(layer.id, 'line-color', '#344861')
+            map.setPaintProperty(layer.id, 'line-opacity', 0.64)
           } else if (id.includes('rail')) {
-            map.setPaintProperty(layer.id, 'line-color', '#334863')
-            map.setPaintProperty(layer.id, 'line-opacity', 0.4)
+            map.setPaintProperty(layer.id, 'line-color', '#2E435D')
+            map.setPaintProperty(layer.id, 'line-opacity', 0.36)
           }
         } else if (layer.type === 'symbol') {
           if (
@@ -709,10 +869,21 @@ export class RegionMapController {
       }
     }
 
-    // 1. Error-isolated AWS Terrarium DEM elevation + high-relief NW-lit hillshade (sculpted even at pitch: 0!)
+    // 1. Error-isolated AWS Terrarium DEM elevation + high-relief NW-lit hillshade
+    // Uses two separate raster-dem sources (`dem-hillshade` & `dem-terrain`) per MapLibre best practice (zero warnings)
     try {
-      if (!map.getSource('dem')) {
-        map.addSource('dem', {
+      if (!map.getSource('dem-hillshade')) {
+        map.addSource('dem-hillshade', {
+          type: 'raster-dem',
+          tiles: [TERRARIUM_DEM_TILE],
+          encoding: 'terrarium',
+          tileSize: 256,
+          maxzoom: 14,
+        })
+      }
+
+      if (!map.getSource('dem-terrain')) {
+        map.addSource('dem-terrain', {
           type: 'raster-dem',
           tiles: [TERRARIUM_DEM_TILE],
           encoding: 'terrarium',
@@ -726,13 +897,25 @@ export class RegionMapController {
           {
             id: 'wms-japan-hillshade',
             type: 'hillshade',
-            source: 'dem',
-            maxzoom: 12.2,
+            source: 'dem-hillshade',
+            maxzoom: 12.5,
             paint: {
-              'hillshade-exaggeration': 0.85,
-              'hillshade-highlight-color': '#7FA6C9',
-              'hillshade-shadow-color': '#09121E',
-              'hillshade-accent-color': '#2E4A68',
+              'hillshade-exaggeration': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                4.2,
+                0.88,
+                8.5,
+                0.72,
+                11.2,
+                0.24,
+                12.4,
+                0,
+              ],
+              'hillshade-highlight-color': '#8BB4D9',
+              'hillshade-shadow-color': '#08111E',
+              'hillshade-accent-color': '#2B4868',
               'hillshade-illumination-direction': 315,
               'hillshade-illumination-anchor': 'map',
             },
@@ -742,8 +925,16 @@ export class RegionMapController {
       }
 
       map.setTerrain({
-        source: 'dem',
-        exaggeration: 1.5,
+        source: 'dem-terrain',
+        exaggeration: 1.45,
+      })
+
+      // Match 3D extrusion lighting azimuth (315° NW) to DEM hillshade illumination
+      map.setLight({
+        anchor: 'map',
+        color: '#DCEEFF',
+        intensity: 0.48,
+        position: [1.35, 315, 42],
       })
     } catch {
       // Silently isolate DEM errors so basemap always renders cleanly
@@ -775,7 +966,7 @@ export class RegionMapController {
       }
     }
 
-    // 2. Dual-layer glowing coastline rim (4px soft cyan halo + 1.2px crisp sky-blue shoreline)
+    // 2. Zoom-adaptive dual-layer glowing coastline rim (soft ice-blue halo + crisp shoreline core)
     if (vectorSourceId && !map.getLayer('wms-coastline-glow')) {
       const coastSourceLayer =
         vectorSourceId === 'protomaps' || hasEarthLayer ? 'earth' : 'water'
@@ -787,10 +978,10 @@ export class RegionMapController {
             source: vectorSourceId,
             'source-layer': coastSourceLayer,
             paint: {
-              'line-color': '#38BDF8',
-              'line-width': 4,
-              'line-blur': 2.2,
-              'line-opacity': 0.18,
+              'line-color': ICE_BLUE_HEX,
+              'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 4.6, 10, 3.0, 14, 2.0],
+              'line-blur': 2.5,
+              'line-opacity': ['interpolate', ['linear'], ['zoom'], 4.3, 0.24, 10, 0.16, 14, 0.1],
             },
           },
           afterWaterId,
@@ -802,9 +993,9 @@ export class RegionMapController {
             source: vectorSourceId,
             'source-layer': coastSourceLayer,
             paint: {
-              'line-color': '#60A5FA',
-              'line-width': 1.2,
-              'line-opacity': 0.65,
+              'line-color': '#7DD3FC',
+              'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 1.15, 10, 1.0, 14, 0.85],
+              'line-opacity': ['interpolate', ['linear'], ['zoom'], 4.3, 0.62, 12, 0.44],
             },
           },
           afterWaterId,
@@ -814,7 +1005,7 @@ export class RegionMapController {
       }
     }
 
-    // 3. Dedicated warm-amber Japanese expressway skeleton visible immediately from zoom 4.7+
+    // 3. Dedicated Japanese expressway skeleton visible immediately from zoom 4.3+
     if (vectorSourceId === 'protomaps' && !map.getLayer('wms-national-expressways')) {
       try {
         map.addLayer(
@@ -823,7 +1014,7 @@ export class RegionMapController {
             type: 'line',
             source: 'protomaps',
             'source-layer': 'roads',
-            minzoom: 4.5,
+            minzoom: 4.2,
             maxzoom: 11,
             filter: [
               'any',
@@ -839,11 +1030,11 @@ export class RegionMapController {
                 'match',
                 ['get', 'kind_detail'],
                 'trunk',
-                '#D97706',
-                '#F59E0B',
+                '#A67B3E',
+                '#D99B38',
               ],
-              'line-width': ['interpolate', ['linear'], ['zoom'], 4.7, 0.85, 8, 1.5, 10.5, 2.2],
-              'line-opacity': 0.65,
+              'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 0.8, 8, 1.45, 10.5, 2.1],
+              'line-opacity': ['interpolate', ['linear'], ['zoom'], 4.3, 0.48, 8, 0.62, 10.5, 0.72],
             },
           },
           firstSymbolId,
@@ -853,7 +1044,7 @@ export class RegionMapController {
       }
     }
 
-    // 4. Bright metallic blue-gray 3D extruded city buildings (zoom >= 11)
+    // 4. Translucent-metallic architectural 3D extruded city buildings (zoom >= 11, crisp in Tokyo Bay 3D)
     if (vectorSourceId && !map.getLayer('wms-3d-buildings')) {
       try {
         map.addLayer(
@@ -874,13 +1065,15 @@ export class RegionMapController {
                 ['linear'],
                 ['coalesce', ['get', 'render_height'], ['get', 'height'], 20],
                 0,
-                '#2B3F56',
-                35,
-                '#3B5472',
-                85,
-                '#4B6A8C',
-                160,
-                '#678CB4',
+                '#24364C',
+                25,
+                '#334D6B',
+                65,
+                '#47698F',
+                120,
+                '#628AB5',
+                200,
+                '#86B4DD',
               ],
               'fill-extrusion-height': [
                 'interpolate',
@@ -897,7 +1090,7 @@ export class RegionMapController {
                 ['get', 'min_height'],
                 0,
               ],
-              'fill-extrusion-opacity': 0.94,
+              'fill-extrusion-opacity': 0.82,
               'fill-extrusion-vertical-gradient': true,
             },
           },
@@ -985,54 +1178,45 @@ export class RegionMapController {
   }
 
   private installTransportLayers(map: maplibregl.Map): void {
-    if (!map.hasImage('truck-mint')) {
+    if (!map.hasImage('truck-emerald')) {
       map.addImage(
-        'truck-mint',
-        createTruckArrowSprite('#00E599', 'rgba(0, 229, 153, 0.56)'),
+        'truck-emerald',
+        createTruckArrowSprite(EMERALD_HEX, EMERALD_PULSE_HEX, 'rgba(16, 185, 129, 0.54)'),
       )
     }
-    if (!map.hasImage('truck-orange')) {
+    if (!map.hasImage('truck-amber')) {
       map.addImage(
-        'truck-orange',
-        createTruckArrowSprite('#FF4D00', 'rgba(255, 77, 0, 0.62)'),
+        'truck-amber',
+        createTruckArrowSprite(AMBER_HEX, AMBER_PULSE_HEX, 'rgba(245, 158, 11, 0.58)'),
       )
     }
-    if (!map.hasImage('van-cyan')) {
+    if (!map.hasImage('van-ice')) {
       map.addImage(
-        'van-cyan',
-        createTruckArrowSprite('#38BDF8', 'rgba(56, 189, 248, 0.52)'),
+        'van-ice',
+        createTruckArrowSprite(ICE_BLUE_HEX, ICE_BRIGHT_HEX, 'rgba(56, 189, 248, 0.52)'),
       )
     }
 
-    // 1. Urban Delivery Branches GeoJSON Source & Layer
-    const branchFeatures = JAPAN_URBAN_BRANCHES.map((branch) => ({
-      type: 'Feature' as const,
-      properties: { id: branch.id, hubId: branch.hubId, name: branch.name },
-      geometry: {
-        type: 'LineString' as const,
-        coordinates: branch.coordinates.map(([lon, lat]) => [lon, lat]),
-      },
-    }))
-
+    // 1. Urban Delivery Branches GeoJSON Source & Layer (static prebuilt collection)
     if (!map.getSource('wms-urban-branches')) {
       map.addSource('wms-urban-branches', {
         type: 'geojson',
-        data: { type: 'FeatureCollection', features: branchFeatures },
+        data: URBAN_BRANCHES_GEOJSON,
       })
       map.addLayer({
         id: 'wms-urban-branches-line',
         type: 'line',
         source: 'wms-urban-branches',
         paint: {
-          'line-color': '#38BDF8',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.2, 12, 3.0],
-          'line-opacity': 0.56,
+          'line-color': ICE_BLUE_HEX,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 1.15, 12, 2.8],
+          'line-opacity': 0.54,
           'line-dasharray': [2, 2],
         },
       })
     }
 
-    // 2. Real Japanese Expressways Glowing Trunk Source & Layers
+    // 2. Real Japanese Expressways Glowing Trunk Source & Layers (diff-gated, zero redundant pushes)
     if (!map.getSource('wms-highways')) {
       map.addSource('wms-highways', {
         type: 'geojson',
@@ -1047,13 +1231,49 @@ export class RegionMapController {
           'line-color': [
             'match',
             ['get', 'status'],
+            'critical',
+            CRITICAL_RED_HEX,
             'urgent',
-            '#FF4D00',
-            '#00E599',
+            AMBER_HEX,
+            'active',
+            EMERALD_HEX,
+            EMERALD_HEX,
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 7.0, 10, 12.5],
-          'line-opacity': 0.3,
-          'line-blur': 4,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 6.5, 10, 12.0],
+          'line-opacity': [
+            'match',
+            ['get', 'status'],
+            'critical',
+            0.34,
+            'urgent',
+            0.3,
+            'active',
+            0.26,
+            0.15,
+          ],
+          'line-blur': 4.5,
+        },
+      })
+      // Subtle GPU-driven breathing pulse halo ONLY along active inter-hub transfer / urgent / critical corridors
+      map.addLayer({
+        id: 'wms-highways-active-pulse',
+        type: 'line',
+        source: 'wms-highways',
+        filter: ['!=', ['get', 'status'], 'normal'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'status'],
+            'critical',
+            CRITICAL_RED_HEX,
+            'urgent',
+            AMBER_HEX,
+            EMERALD_BRIGHT_HEX,
+          ],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 9.5, 10, 15.5],
+          'line-opacity': 0.24,
+          'line-blur': 6,
         },
       })
       map.addLayer({
@@ -1065,64 +1285,100 @@ export class RegionMapController {
           'line-color': [
             'match',
             ['get', 'status'],
+            'critical',
+            CRITICAL_RED_HEX,
             'urgent',
-            '#FF4D00',
-            '#00E599',
+            AMBER_HEX,
+            'active',
+            EMERALD_BRIGHT_HEX,
+            EMERALD_HEX,
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 2.3, 10, 3.8],
-          'line-opacity': 0.94,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 2.2, 10, 3.6],
+          'line-opacity': [
+            'match',
+            ['get', 'status'],
+            'normal',
+            0.66,
+            0.96,
+          ],
         },
       })
     }
 
-    // 3. Moving Fleet Wake Trails Source & Layer
-    if (!map.getSource('wms-fleet-trails')) {
-      map.addSource('wms-fleet-trails', {
+    // 3. Single Unified Dynamic GeoJSON Source (corridor flow pulses + fleet wake trails + truck sprites)
+    // Halves MapLibre GeoJSON worker messages and locks truck sprites & wake trails into the exact same tile frame!
+    if (!map.getSource('wms-fleet-dynamic')) {
+      map.addSource('wms-fleet-dynamic', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
+        maxzoom: 16,
+        buffer: 32,
+        tolerance: 0.4,
       })
+
+      // Subtle directional flow-pulse highlights gliding along active CDC -> RDC/FDC corridors
+      map.addLayer({
+        id: 'wms-corridor-flow-line',
+        type: 'line',
+        source: 'wms-fleet-dynamic',
+        filter: ['==', ['get', 'featureKind'], 'corridor-flow'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'status'],
+            'critical',
+            CRITICAL_PULSE_HEX,
+            'urgent',
+            AMBER_PULSE_HEX,
+            EMERALD_PULSE_HEX,
+          ],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.3, 3.0, 10, 4.8],
+          'line-opacity': 0.8,
+          'line-blur': 0.8,
+        },
+      })
+
+      // Moving fleet glowing wake trails
       map.addLayer({
         id: 'wms-fleet-trails-line',
         type: 'line',
-        source: 'wms-fleet-trails',
-        layout: { 'line-cap': 'round' },
+        source: 'wms-fleet-dynamic',
+        filter: ['==', ['get', 'featureKind'], 'trail'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': [
             'match',
             ['get', 'kind'],
             'urgent-support',
-            '#FF4D00',
+            AMBER_HEX,
             'urban-delivery',
-            '#38BDF8',
-            '#00E599',
+            ICE_BLUE_HEX,
+            EMERALD_HEX,
           ],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3.6, 12, 5.6],
-          'line-opacity': 0.82,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 3.2, 12, 5.0],
+          'line-opacity': 0.78,
+          'line-blur': 0.5,
         },
       })
-    }
 
-    // 4. Moving Fleet Directional Truck Markers Source & Layer
-    if (!map.getSource('wms-fleet-trucks')) {
-      map.addSource('wms-fleet-trucks', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      })
+      // Moving fleet directional truck / van markers
       map.addLayer({
         id: 'wms-fleet-trucks-symbol',
         type: 'symbol',
-        source: 'wms-fleet-trucks',
+        source: 'wms-fleet-dynamic',
+        filter: ['==', ['get', 'featureKind'], 'truck'],
         layout: {
           'icon-image': [
             'match',
             ['get', 'kind'],
             'urgent-support',
-            'truck-orange',
+            'truck-amber',
             'urban-delivery',
-            'van-cyan',
-            'truck-mint',
+            'van-ice',
+            'truck-emerald',
           ],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 4.5, 0.65, 10, 0.88, 14, 1.02],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 4.3, 0.62, 10, 0.86, 14, 1.0],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
           'icon-allow-overlap': true,
@@ -1137,12 +1393,40 @@ export class RegionMapController {
         map.getCanvas().style.cursor = ''
       })
     }
+
+    // Track accurate custom tactical overlay layer count for telemetry badge
+    const customLayerIds = [
+      'wms-japan-hillshade',
+      'wms-coastline-glow',
+      'wms-coastline-core',
+      'wms-national-expressways',
+      'wms-3d-buildings',
+      'region-world-mask-fill',
+      'wms-nautical-grid-lines',
+      'wms-map-frame-border',
+      'wms-map-frame-corners',
+      'wms-urban-branches-line',
+      'wms-highways-glow',
+      'wms-highways-active-pulse',
+      'wms-highways-core',
+      'wms-corridor-flow-line',
+      'wms-fleet-trails-line',
+      'wms-fleet-trucks-symbol',
+    ]
+    let count = 0
+    for (const lid of customLayerIds) {
+      if (map.getLayer(lid)) {
+        count += 1
+      }
+    }
+    this.installedLayerCount = count
   }
 
   private mountHubMarkers(map: maplibregl.Map): void {
     for (const hub of this.regionPack.hubs) {
       const rootEl = document.createElement('div')
-      // Stagger Nagoya & Fukuoka above beacon (prevents Osaka overlap & clears bottom CommandDock on 1280x720)
+      // Stagger Nagoya & Fukuoka above beacon, Osaka bottom-left, Tokyo nudged slightly right:
+      // Guarantees zero label overlap or HUD clipping across both 1440×900 and 1280×720
       const labelPosClass =
         hub.hubId === 'JP-NGO' || hub.hubId === 'JP-FUK'
           ? ' label-top'
@@ -1160,7 +1444,11 @@ export class RegionMapController {
 
       const labelEl = document.createElement('div')
       labelEl.className = 'wms-hub-marker-label'
-      labelEl.textContent = `${hub.hubId} · ${hub.tier}`
+      const initialLabel = `${hub.hubId} · ${hub.tier}`
+      labelEl.textContent = initialLabel
+      if (hub.hubId === 'JP-TYO') {
+        labelEl.style.left = 'calc(50% + 10px)'
+      }
 
       rootEl.appendChild(pulseEl)
       rootEl.appendChild(coreEl)
@@ -1188,7 +1476,15 @@ export class RegionMapController {
         .setLngLat([hub.coordinates.lon, hub.coordinates.lat])
         .addTo(map)
 
-      this.hubMarkers.set(hub.hubId, { hub, marker, rootEl, labelEl })
+      this.hubMarkers.set(hub.hubId, {
+        hub,
+        marker,
+        rootEl,
+        labelEl,
+        lastAccent: '',
+        lastLabel: initialLabel,
+        lastSelected: false,
+      })
     }
 
     this.refreshMarkerStyles()
@@ -1199,20 +1495,31 @@ export class RegionMapController {
       const telemetry = this.hubTelemetry[hubId]
       const accent =
         telemetry?.loadStatus === 'critical'
-          ? '#FF4D00'
+          ? CRITICAL_RED_HEX
           : telemetry?.loadStatus === 'busy'
-            ? '#F59E0B'
-            : '#00E599'
-      binding.rootEl.style.setProperty('--hub-accent', accent)
-      binding.rootEl.classList.toggle('is-selected', hubId === this.selectedHubId)
+            ? AMBER_HEX
+            : EMERALD_HEX
+      if (binding.lastAccent !== accent) {
+        binding.rootEl.style.setProperty('--hub-accent', accent)
+        binding.lastAccent = accent
+      }
+
+      const selected = hubId === this.selectedHubId
+      if (binding.lastSelected !== selected) {
+        binding.rootEl.classList.toggle('is-selected', selected)
+        binding.lastSelected = selected
+      }
+
       const utilPct = telemetry ? `${Math.round(telemetry.slotUtilizationRatio * 100)}%` : ''
-      binding.labelEl.textContent = utilPct
-        ? `${hubId} · ${utilPct}`
-        : `${hubId} · ${binding.hub.tier}`
+      const nextLabel = utilPct ? `${hubId} · ${utilPct}` : `${hubId} · ${binding.hub.tier}`
+      if (binding.lastLabel !== nextLabel) {
+        binding.labelEl.textContent = nextLabel
+        binding.lastLabel = nextLabel
+      }
     }
   }
 
-  private updateHighwayGeoJson(): void {
+  private updateHighwayGeoJson(force = false): void {
     if (!this.styleReady || !this.map) {
       return
     }
@@ -1222,50 +1529,93 @@ export class RegionMapController {
     }
 
     const urgentPairs = new Set<string>()
+    const activeTransferPairs = new Set<string>()
     for (const arc of this.activeArcs) {
       if (arc.kind === 'urgent-support') {
-        urgentPairs.add(`${arc.fromHubId}->${arc.toHubId}`)
-        urgentPairs.add(`${arc.toHubId}->${arc.fromHubId}`)
+        markCorridorPair(urgentPairs, arc.fromHubId, arc.toHubId)
+      } else {
+        markCorridorPair(activeTransferPairs, arc.fromHubId, arc.toHubId)
       }
     }
 
-    const features = JAPAN_HIGHWAY_CORRIDORS.filter((h) => h.id !== 'HWY-TOKAIDO-DIRECT').map(
-      (hwy) => {
-        const fromCrit = this.hubTelemetry[hwy.fromHubId]?.loadStatus === 'critical'
-        const toCrit = this.hubTelemetry[hwy.toHubId]?.loadStatus === 'critical'
-        const isUrgent =
-          urgentPairs.has(`${hwy.fromHubId}->${hwy.toHubId}`) || fromCrit || toCrit
-        return {
-          type: 'Feature' as const,
-          properties: {
-            id: hwy.id,
-            name: hwy.name,
-            code: hwy.code,
-            status: isUrgent ? 'urgent' : 'normal',
-          },
-          geometry: {
-            type: 'LineString' as const,
-            coordinates: hwy.coordinates.map(([lon, lat]) => [lon, lat]),
-          },
-        }
+    const statuses: CorridorVisualStatus[] = []
+    let signature = ''
+    let anyActive = false
+
+    for (let i = 0; i < NATIONAL_CORRIDORS.length; i += 1) {
+      const hwy = NATIONAL_CORRIDORS[i]!
+      const pairKey = `${hwy.fromHubId}->${hwy.toHubId}`
+      const fromCrit = this.hubTelemetry[hwy.fromHubId]?.loadStatus === 'critical'
+      const toCrit = this.hubTelemetry[hwy.toHubId]?.loadStatus === 'critical'
+      let status: CorridorVisualStatus = 'normal'
+      if (fromCrit || toCrit) {
+        status = 'critical'
+      } else if (urgentPairs.has(pairKey)) {
+        status = 'urgent'
+      } else if (activeTransferPairs.has(pairKey)) {
+        status = 'active'
+      }
+      statuses.push(status)
+      if (status !== 'normal') {
+        anyActive = true
+      }
+      signature += `${i > 0 ? '|' : ''}${hwy.id}:${status}`
+    }
+
+    this.hasActivePulsingCorridors = anyActive
+    if (!force && signature === this.lastHighwayStatusSignature) {
+      return
+    }
+    this.lastHighwayStatusSignature = signature
+
+    const features: Feature<LineString>[] = NATIONAL_CORRIDORS.map((hwy, idx) => ({
+      type: 'Feature',
+      properties: {
+        id: hwy.id,
+        name: hwy.name,
+        code: hwy.code,
+        status: statuses[idx]!,
       },
-    )
+      geometry: {
+        type: 'LineString',
+        coordinates: hwy.mutableCoords,
+      },
+    }))
 
     source.setData({ type: 'FeatureCollection', features })
   }
 
+  private ensureVehicleProgress(progressKey: string, defaultPhase: number): void {
+    if (!this.vehicleProgress.has(progressKey)) {
+      this.vehicleProgress.set(progressKey, defaultPhase)
+    }
+  }
+
+  private ensureCorridorFlowProgress(flowKey: string, defaultPhase: number): void {
+    if (!this.corridorFlowProgress.has(flowKey)) {
+      this.corridorFlowProgress.set(flowKey, defaultPhase)
+    }
+  }
+
   private rebuildFleetUnits(): void {
     const units: ActiveVehicleUnit[] = []
+    const flows: ActiveCorridorFlow[] = []
+    const seenFlowKeys = new Set<string>()
 
-    for (let i = 0; i < this.activeArcs.length; i += 1) {
-      const arc = this.activeArcs[i]!
+    // 1. Live simulator inter-hub transfers & urgent support dispatches
+    // Progress is keyed by stable corridor+kind key so 500ms state updates NEVER reset or jump vehicles!
+    for (const arc of this.activeArcs) {
       const coords = findHighwayCoordinates(arc.fromHubId, arc.toHubId)
       if (!coords) {
         continue
       }
       const toHub = this.hubById.get(arc.toHubId)
+      const progressKey = `ARC:${arc.kind}:${arc.fromHubId}->${arc.toHubId}`
+      this.ensureVehicleProgress(progressKey, (deterministicPhase(progressKey) + 0.47) % 1)
+
       units.push({
         id: `TRK-${arc.arcId}`,
+        progressKey,
         kind: arc.kind,
         routeName:
           arc.kind === 'urgent-support'
@@ -1276,49 +1626,62 @@ export class RegionMapController {
         quantity: arc.quantity,
         speedKmh: arc.kind === 'urgent-support' ? 92 : 82,
         coordinates: coords,
-        phase: (i * 0.23) % 1,
         ratePerSec: arc.kind === 'urgent-support' ? 0.048 : 0.032,
       })
-    }
 
-    if (units.length < 4) {
-      const defaults: readonly {
-        from: string
-        to: string
-        kind: 'transfer' | 'urgent-support'
-        qty: number
-      }[] = [
-        { from: 'JP-TYO', to: 'JP-NGO', kind: 'transfer', qty: 36 },
-        { from: 'JP-NGO', to: 'JP-OSA', kind: 'transfer', qty: 28 },
-        { from: 'JP-OSA', to: 'JP-FUK', kind: 'transfer', qty: 24 },
-        { from: 'JP-TYO', to: 'JP-SPK', kind: 'transfer', qty: 32 },
-        { from: 'JP-TYO', to: 'JP-OSA', kind: 'urgent-support', qty: 18 },
-      ]
-      for (let i = 0; i < defaults.length; i += 1) {
-        const d = defaults[i]!
-        const coords = findHighwayCoordinates(d.from, d.to)
-        if (!coords) continue
-        const toHub = this.hubById.get(d.to)
-        units.push({
-          id: `TRK-TRUNK-${i + 1}`,
-          kind: d.kind,
-          routeName: `${d.from} → ${d.to} 干线班车`,
-          fromHubId: d.from,
-          destination: toHub ? `${toHub.name} (${toHub.hubId})` : d.to,
-          quantity: d.qty,
-          speedKmh: d.kind === 'urgent-support' ? 90 : 80,
+      const flowKey = `FLOW:${arc.kind}:${arc.fromHubId}->${arc.toHubId}`
+      if (!seenFlowKeys.has(flowKey)) {
+        seenFlowKeys.add(flowKey)
+        const fromCrit = this.hubTelemetry[arc.fromHubId]?.loadStatus === 'critical'
+        const toCrit = this.hubTelemetry[arc.toHubId]?.loadStatus === 'critical'
+        const flowStatus: 'active' | 'urgent' | 'critical' =
+          fromCrit || toCrit
+            ? 'critical'
+            : arc.kind === 'urgent-support'
+              ? 'urgent'
+              : 'active'
+        this.ensureCorridorFlowProgress(flowKey, deterministicPhase(flowKey))
+        flows.push({
+          key: flowKey,
+          status: flowStatus,
           coordinates: coords,
-          phase: (i * 0.19 + 0.12) % 1,
-          ratePerSec: d.kind === 'urgent-support' ? 0.042 : 0.028,
+          ratePerSec: arc.kind === 'urgent-support' ? 0.095 : 0.068,
         })
       }
     }
 
+    // 2. Always-on scheduled backbone trunk shuttles across Japan's 4 primary corridors
+    // Keeping these continuous prevents sudden disappearance/popping when activeArcs crosses 4
+    for (const d of SCHEDULED_TRUNK_SHUTTLES) {
+      const coords = findHighwayCoordinates(d.from, d.to)
+      if (!coords) {
+        continue
+      }
+      const toHub = this.hubById.get(d.to)
+      this.ensureVehicleProgress(d.id, d.initialPhase)
+      units.push({
+        id: d.id,
+        progressKey: d.id,
+        kind: 'transfer',
+        routeName: `${d.from} → ${d.to} 干线班车`,
+        fromHubId: d.from,
+        destination: toHub ? `${toHub.name} (${toHub.hubId})` : d.to,
+        quantity: d.qty,
+        speedKmh: 80,
+        coordinates: coords,
+        ratePerSec: 0.028,
+      })
+    }
+
+    // 3. Urban port/CBD distribution vans for all 5 hubs
     for (let i = 0; i < JAPAN_URBAN_BRANCHES.length; i += 1) {
       const branch = JAPAN_URBAN_BRANCHES[i]!
       const hubPending = this.hubTelemetry[branch.hubId]?.pendingOrderCount ?? 6
+      const id = `VAN-${branch.id}`
+      this.ensureVehicleProgress(id, (i * 0.17 + 0.08) % 1)
       units.push({
-        id: `VAN-${branch.id}`,
+        id,
+        progressKey: id,
         kind: 'urban-delivery',
         routeName: branch.name,
         fromHubId: branch.hubId,
@@ -1326,31 +1689,73 @@ export class RegionMapController {
         quantity: Math.max(4, Math.min(28, hubPending * 2)),
         speedKmh: 54,
         coordinates: branch.coordinates,
-        phase: (i * 0.17) % 1,
         ratePerSec: 0.065,
       })
     }
 
     this.fleetUnits = units
+    this.activeCorridorFlows = flows
   }
 
-  private updateFleetGeoJson(): void {
+  private advanceFleetProgress(dt: number): void {
+    const speedScale = 0.75 + Math.log2(Math.max(1, this.playbackSpeed)) * 0.45
+
+    for (const unit of this.fleetUnits) {
+      const prev = this.vehicleProgress.get(unit.progressKey) ?? 0
+      let next = prev + dt * unit.ratePerSec * speedScale
+      if (next >= 1) {
+        next -= Math.floor(next)
+      }
+      this.vehicleProgress.set(unit.progressKey, next)
+    }
+
+    for (const flow of this.activeCorridorFlows) {
+      const prev = this.corridorFlowProgress.get(flow.key) ?? 0
+      let next = prev + dt * flow.ratePerSec * speedScale
+      if (next >= 1) {
+        next -= Math.floor(next)
+      }
+      this.corridorFlowProgress.set(flow.key, next)
+    }
+  }
+
+  private pushFleetGeoJson(): void {
     if (!this.styleReady || !this.map) {
       return
     }
-    const truckSrc = this.map.getSource('wms-fleet-trucks') as maplibregl.GeoJSONSource | undefined
-    const trailSrc = this.map.getSource('wms-fleet-trails') as maplibregl.GeoJSONSource | undefined
-    if (!truckSrc || !trailSrc) {
+    const dynamicSrc = this.map.getSource('wms-fleet-dynamic') as
+      | maplibregl.GeoJSONSource
+      | undefined
+    if (!dynamicSrc) {
       return
     }
 
-    const speedScale = 0.75 + Math.log2(Math.max(1, this.playbackSpeed)) * 0.45
-    const truckFeatures = []
-    const trailFeatures = []
+    const features: Feature<Point | LineString>[] = []
     this.latestVehiclePoses.clear()
 
+    // 1. Directional flow-pulse light dashes along active CDC -> RDC/FDC corridors (2 evenly spaced pulses/corridor)
+    for (const flow of this.activeCorridorFlows) {
+      const baseT = this.corridorFlowProgress.get(flow.key) ?? 0
+      for (let p = 0; p < 2; p += 1) {
+        const pulseT = (baseT + p * 0.5) % 1
+        const pulseCoords = sliceRouteTrail(flow.coordinates, pulseT, 0.065)
+        features.push({
+          type: 'Feature',
+          properties: {
+            featureKind: 'corridor-flow',
+            status: flow.status,
+          },
+          geometry: {
+            type: 'LineString',
+            coordinates: pulseCoords,
+          },
+        })
+      }
+    }
+
+    // 2. Moving vehicles + synchronized glowing wake trails
     for (const unit of this.fleetUnits) {
-      const t = (this.elapsedTime * unit.ratePerSec * speedScale + unit.phase) % 1
+      const t = this.vehicleProgress.get(unit.progressKey) ?? 0
       const pose = sampleRoutePose(unit.coordinates, t)
       const trailCoords = sliceRouteTrail(
         unit.coordinates,
@@ -1371,34 +1776,57 @@ export class RegionMapController {
       }
       this.latestVehiclePoses.set(unit.id, telemetry)
 
-      truckFeatures.push({
-        type: 'Feature' as const,
+      features.push({
+        type: 'Feature',
         properties: {
+          featureKind: 'trail',
+          vehicleId: unit.id,
+          kind: unit.kind,
+        },
+        geometry: {
+          type: 'LineString',
+          coordinates: trailCoords,
+        },
+      })
+
+      features.push({
+        type: 'Feature',
+        properties: {
+          featureKind: 'truck',
           vehicleId: unit.id,
           kind: unit.kind,
           bearing: pose.bearingDeg,
         },
         geometry: {
-          type: 'Point' as const,
+          type: 'Point',
           coordinates: [pose.lon, pose.lat],
-        },
-      })
-
-      trailFeatures.push({
-        type: 'Feature' as const,
-        properties: {
-          vehicleId: unit.id,
-          kind: unit.kind,
-        },
-        geometry: {
-          type: 'LineString' as const,
-          coordinates: trailCoords.map(([lon, lat]) => [lon, lat]),
         },
       })
     }
 
-    truckSrc.setData({ type: 'FeatureCollection', features: truckFeatures })
-    trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures })
+    dynamicSrc.setData({ type: 'FeatureCollection', features })
+  }
+
+  /**
+   * Immediately cancels any in-flight hub drill-down animation, clearing its safety timeout,
+   * detaching its `moveend` listener, halting active camera flight, and resetting dive state.
+   */
+  public cancelPendingHubDive(): void {
+    const wasFlying = this.isFlyingToHub
+    this.diveToken += 1
+    this.isFlyingToHub = false
+    this.pendingDiveHubId = null
+    if (this.pendingDiveTimeoutId !== null) {
+      window.clearTimeout(this.pendingDiveTimeoutId)
+      this.pendingDiveTimeoutId = null
+    }
+    if (this.pendingDiveMoveEndHandler !== null) {
+      this.map?.off('moveend', this.pendingDiveMoveEndHandler)
+      this.pendingDiveMoveEndHandler = null
+    }
+    if (wasFlying) {
+      this.map?.stop()
+    }
   }
 
   private emitProjections(): void {
@@ -1463,13 +1891,24 @@ export class RegionMapController {
     this.isPlaying = isPlaying
     this.playbackSpeed = speed
 
+    // Defer DOM/GeoJSON updates completely while hidden in L2 Warehouse mode
+    if (!this.visible) {
+      this.stateDirtyWhileHidden = true
+      return
+    }
+
+    this.stateDirtyWhileHidden = false
     this.refreshMarkerStyles()
     this.rebuildFleetUnits()
     this.updateHighwayGeoJson()
+    if (!this.isPlaying && this.styleReady) {
+      this.pushFleetGeoJson()
+    }
     this.emitProjections()
   }
 
   public focusHub(hubId: string): void {
+    this.cancelPendingHubDive()
     const hub = this.hubById.get(hubId)
     if (!hub) {
       return
@@ -1479,6 +1918,7 @@ export class RegionMapController {
     this.callbacks.onVehicleSelected(null, null)
     this.refreshMarkerStyles()
     this.setOverviewTiltLocked(false)
+    this.map?.stop()
     this.map?.flyTo({
       center: [hub.coordinates.lon, hub.coordinates.lat],
       zoom: Math.max(this.map.getZoom(), 11.8),
@@ -1494,11 +1934,12 @@ export class RegionMapController {
    * using the active RegionPack's declarative `mapConfig`.
    */
   public flyToJapanOverview(): void {
-    this.isFlyingToHub = false
+    this.cancelPendingHubDive()
     this.selectedVehicleId = null
     this.callbacks.onVehicleSelected(null, null)
     this.setOverviewTiltLocked(true)
     const overviewCam = this.computeOverviewCamera()
+    this.map?.stop()
     this.map?.setMinZoom(overviewCam.minZoom)
     this.map?.flyTo({
       center: overviewCam.center,
@@ -1515,7 +1956,7 @@ export class RegionMapController {
    * (Tokyo Bay 3D City at `pitch: 58`, `zoom: 13.8`) to inspect bright 3D buildings & roads.
    */
   public flyToTokyoBayCity(): void {
-    this.isFlyingToHub = false
+    this.cancelPendingHubDive()
     this.selectedHubId = this.regionPack.hubs[0]?.hubId ?? 'JP-TYO'
     this.selectedVehicleId = null
     this.callbacks.onVehicleSelected(null, null)
@@ -1523,6 +1964,7 @@ export class RegionMapController {
     this.refreshMarkerStyles()
     this.setOverviewTiltLocked(false)
     const cfg = this.regionPack.mapConfig
+    this.map?.stop()
     this.map?.flyTo({
       center: [cfg.cityFocusCenter[0], cfg.cityFocusCenter[1]],
       zoom: cfg.cityFocusZoom,
@@ -1536,34 +1978,46 @@ export class RegionMapController {
   /**
    * Executes a cinematic flyTo dive into the hub's real 3D extruded port city
    * before seamlessly transitioning to the L2 Three.js 3D Warehouse Digital Twin.
+   * Cancels prior timers/moveend hooks cleanly so rapid L1<->L2 toggles can never leak or ghost-trigger.
    */
   public flyToHubAndDrillDown(hubId: string): void {
     const hub = this.hubById.get(hubId)
-    if (!hub || this.isFlyingToHub) {
+    if (!hub) {
+      return
+    }
+    if (this.isFlyingToHub && this.pendingDiveHubId === hubId) {
       return
     }
     if (!this.map) {
+      this.cancelPendingHubDive()
       this.callbacks.onHubDrillDown(hubId)
       return
     }
 
+    this.cancelPendingHubDive()
+    const myToken = this.diveToken
     this.isFlyingToHub = true
+    this.pendingDiveHubId = hubId
     this.selectedHubId = null
     this.selectedVehicleId = null
     this.callbacks.onHubProjectionUpdated(null)
     this.callbacks.onVehicleSelected(null, null)
     this.setOverviewTiltLocked(false)
 
+    // Stop any prior camera animation BEFORE binding `moveend` so its cancel cannot fire finishDive early
+    this.map.stop()
+
     const finishDive = (): void => {
-      if (!this.isFlyingToHub || this.disposed) {
+      if (myToken !== this.diveToken || !this.isFlyingToHub || this.disposed) {
         return
       }
-      this.isFlyingToHub = false
+      this.cancelPendingHubDive()
       this.callbacks.onHubDrillDown(hubId)
     }
 
+    this.pendingDiveMoveEndHandler = finishDive
     this.map.once('moveend', finishDive)
-    window.setTimeout(finishDive, 1750)
+    this.pendingDiveTimeoutId = window.setTimeout(finishDive, 1750)
 
     this.map.flyTo({
       center: [hub.coordinates.lon, hub.coordinates.lat],
@@ -1580,10 +2034,32 @@ export class RegionMapController {
   }
 
   public setVisible(isVisible: boolean): void {
+    const wasVisible = this.visible
     this.visible = isVisible
-    if (isVisible && !this.disposed && this.map) {
+
+    if (!isVisible) {
+      this.cancelPendingHubDive()
+      this.map?.stop()
+      return
+    }
+
+    if (!this.disposed && this.map) {
+      const overviewCam = this.computeOverviewCamera()
+      this.map.setMinZoom(overviewCam.minZoom)
       this.map.resize()
+      this.map.triggerRepaint()
       this.lastFrameTime = performance.now()
+
+      if (this.stateDirtyWhileHidden || !wasVisible) {
+        this.stateDirtyWhileHidden = false
+        this.refreshMarkerStyles()
+        this.rebuildFleetUnits()
+        this.updateHighwayGeoJson()
+        if (this.styleReady) {
+          this.pushFleetGeoJson()
+        }
+      }
+
       requestAnimationFrame(() => {
         if (!this.disposed && this.visible && this.map) {
           this.map.resize()
@@ -1618,9 +2094,27 @@ export class RegionMapController {
 
       if (this.isPlaying && this.styleReady) {
         this.elapsedTime += dt
-        this.updateFleetGeoJson()
-        if (this.selectedVehicleId) {
-          this.emitProjections()
+        this.advanceFleetProgress(dt)
+
+        // Cap GeoJSON worker updates at ~60 Hz so high-refresh displays never flood MapLibre's worker
+        if (now - this.lastFleetPushMs >= FLEET_GEOJSON_MIN_INTERVAL_MS) {
+          this.lastFleetPushMs = now
+          this.pushFleetGeoJson()
+          if (this.selectedVehicleId) {
+            this.emitProjections()
+          }
+        }
+
+        // Smooth GPU-uniform breathing pulse on active CDC -> RDC/FDC corridors (~30 Hz, zero worker cost)
+        if (
+          this.hasActivePulsingCorridors &&
+          this.map &&
+          now - this.lastPulseUpdateMs >= PULSE_PAINT_MIN_INTERVAL_MS &&
+          this.map.getLayer('wms-highways-active-pulse')
+        ) {
+          this.lastPulseUpdateMs = now
+          const pulseOpacity = 0.18 + 0.16 * (0.5 + 0.5 * Math.sin(this.elapsedTime * 2.4))
+          this.map.setPaintProperty('wms-highways-active-pulse', 'line-opacity', pulseOpacity)
         }
       }
 
@@ -1628,7 +2122,7 @@ export class RegionMapController {
       this.frameCount += 1
       if (this.fpsAccum >= 0.3) {
         const fps = Math.round(this.frameCount / this.fpsAccum)
-        const layerCount = this.styleReady ? 14 : 0
+        const layerCount = this.styleReady ? this.installedLayerCount : 0
         this.callbacks.onTelemetryUpdated(fps, layerCount)
         this.fpsAccum = 0
         this.frameCount = 0
@@ -1643,6 +2137,7 @@ export class RegionMapController {
       return
     }
     this.disposed = true
+    this.cancelPendingHubDive()
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null

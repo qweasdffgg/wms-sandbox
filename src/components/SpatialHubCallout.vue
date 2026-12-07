@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { ArrowRight, Box, CheckCircle2, ClipboardList, Truck, X } from 'lucide-vue-next'
 import { computeTotalSlotCount } from '@/engine/constants'
 import { useWmsStore } from '@/stores/wmsStore'
@@ -16,8 +16,48 @@ const emit = defineEmits<{
 const store = useWmsStore()
 
 const CARD_WIDTH = 304
-const CARD_HEIGHT = 236
-const MARGIN = 24
+const FALLBACK_CARD_HEIGHT = 248
+const SIDE_MARGIN = 20
+const TOP_SAFE = 68
+const BOTTOM_SAFE = 86
+const HORIZONTAL_GAP = 64
+
+const cardRef = ref<HTMLElement | null>(null)
+const measuredHeight = ref<number>(FALLBACK_CARD_HEIGHT)
+let cardResizeObserver: ResizeObserver | null = null
+
+function updateMeasuredHeight(el: HTMLElement | null): void {
+  if (!el) return
+  const layoutHeight = el.offsetHeight
+  if (layoutHeight > 0) {
+    measuredHeight.value = layoutHeight
+  }
+}
+
+watch(cardRef, (el, _, onCleanup) => {
+  cardResizeObserver?.disconnect()
+  cardResizeObserver = null
+  if (!el) {
+    measuredHeight.value = FALLBACK_CARD_HEIGHT
+    return
+  }
+  updateMeasuredHeight(el)
+  if (typeof ResizeObserver !== 'undefined') {
+    cardResizeObserver = new ResizeObserver(() => {
+      updateMeasuredHeight(el)
+    })
+    cardResizeObserver.observe(el)
+  }
+  onCleanup(() => {
+    cardResizeObserver?.disconnect()
+    cardResizeObserver = null
+  })
+})
+
+onUnmounted(() => {
+  cardResizeObserver?.disconnect()
+  cardResizeObserver = null
+})
 
 const isVisible = computed<boolean>(() => {
   return Boolean(
@@ -44,7 +84,7 @@ const loadBadge = computed<{ text: string; cls: string; barColor: string }>(() =
   if (status === 'critical') {
     return {
       text: '满载预警',
-      cls: 'border-rose-500/45 bg-rose-500/12 text-rose-400',
+      cls: 'border-red-500/45 bg-red-500/12 text-[#EF4444]',
       barColor: '#EF4444',
     }
   }
@@ -74,34 +114,124 @@ const layout = computed(() => {
       cardTop: 0,
       attachX: 0,
       attachY: 0,
+      showLeader: false,
     }
   }
 
-  const placeRight = pos.x < props.viewportWidth * 0.56
-  const rawLeft = placeRight ? pos.x + 64 : pos.x - 64 - CARD_WIDTH
-  const rawTop = pos.y - CARD_HEIGHT * 0.42
+  const cardH = measuredHeight.value
+  const anchorX = pos.x
+  const anchorY = pos.y
 
-  const cardLeft = Math.max(MARGIN, Math.min(props.viewportWidth - CARD_WIDTH - MARGIN, rawLeft))
-  // Strict safe zone below single-row TopHudBar (44px) and above CommandDock (48px)
-  const topSafe = 72
-  const bottomSafe = Math.max(topSafe, props.viewportHeight - CARD_HEIGHT - 84)
-  const cardTop = Math.max(topSafe, Math.min(bottomSafe, rawTop))
+  const rightCandidate = anchorX + HORIZONTAL_GAP
+  const leftCandidate = anchorX - HORIZONTAL_GAP - CARD_WIDTH
+  const canPlaceRight = rightCandidate + CARD_WIDTH <= props.viewportWidth - SIDE_MARGIN
+  const canPlaceLeft = leftCandidate >= SIDE_MARGIN
 
-  const attachX = placeRight ? cardLeft : cardLeft + CARD_WIDTH
-  // Clamp vertical tether anchor cleanly onto the card edge nearest the hub dot
-  const attachY = Math.max(cardTop + 22, Math.min(cardTop + CARD_HEIGHT - 22, pos.y))
-  const elbowX = placeRight ? cardLeft - 24 : cardLeft + CARD_WIDTH + 24
-  const elbowY = attachY
+  let rawLeft: number
+  if (anchorX < props.viewportWidth * 0.36 && canPlaceLeft) {
+    // Place southwest hubs (e.g., JP-FUK) over open East China Sea so Honshu stays unobstructed
+    rawLeft = leftCandidate
+  } else if (anchorX < props.viewportWidth * 0.56) {
+    rawLeft = canPlaceRight
+      ? rightCandidate
+      : canPlaceLeft
+        ? leftCandidate
+        : rightCandidate
+  } else {
+    rawLeft = canPlaceLeft
+      ? leftCandidate
+      : canPlaceRight
+        ? rightCandidate
+        : leftCandidate
+  }
+
+  const maxLeft = Math.max(SIDE_MARGIN, props.viewportWidth - CARD_WIDTH - SIDE_MARGIN)
+  const cardLeft = Math.max(SIDE_MARGIN, Math.min(maxLeft, rawLeft))
+  const cardRight = cardLeft + CARD_WIDTH
+
+  // Strict safe zone below TopHudBar (top >= 68px) and above CommandDock (bottom >= 82px)
+  const maxTop = Math.max(TOP_SAFE, props.viewportHeight - cardH - BOTTOM_SAFE)
+  let rawTop = anchorY - cardH * 0.42
+
+  if (anchorX >= cardLeft - 12 && anchorX <= cardRight + 12) {
+    const belowTop = anchorY + 42
+    const aboveTop = anchorY - 42 - cardH
+    if (belowTop <= maxTop) {
+      rawTop = belowTop
+    } else if (aboveTop >= TOP_SAFE) {
+      rawTop = aboveTop
+    }
+  }
+
+  const cardTop = Math.max(TOP_SAFE, Math.min(maxTop, rawTop))
+  const cardBottom = cardTop + cardH
+
+  // Dynamically choose which exterior side of the clamped card faces (anchorX, anchorY)
+  const padX = Math.min(24, CARD_WIDTH * 0.25)
+  const padY = Math.min(22, cardH * 0.25)
+  const clearance = 4
+
+  const isLeftOfCard = anchorX < cardLeft - clearance
+  const isRightOfCard = anchorX > cardRight + clearance
+  const isAboveCard = anchorY < cardTop - clearance
+  const isBelowCard = anchorY > cardBottom + clearance
+
+  if (!isLeftOfCard && !isRightOfCard && !isAboveCard && !isBelowCard) {
+    return {
+      anchorX,
+      anchorY,
+      elbowX: anchorX,
+      elbowY: anchorY,
+      cardLeft,
+      cardTop,
+      attachX: anchorX,
+      attachY: anchorY,
+      showLeader: false,
+    }
+  }
+
+  const dx = isLeftOfCard ? cardLeft - anchorX : isRightOfCard ? anchorX - cardRight : 0
+  const dy = isAboveCard ? cardTop - anchorY : isBelowCard ? anchorY - cardBottom : 0
+
+  let attachX: number
+  let attachY: number
+  let elbowX: number
+  let elbowY: number
+
+  const attachHorizontal = (isLeftOfCard || isRightOfCard) && (dy === 0 || dx >= dy * 0.45)
+
+  if (attachHorizontal) {
+    attachY = Math.max(cardTop + padY, Math.min(cardBottom - padY, anchorY))
+    if (isLeftOfCard) {
+      attachX = cardLeft
+      elbowX = cardLeft - Math.min(24, dx * 0.5)
+    } else {
+      attachX = cardRight
+      elbowX = cardRight + Math.min(24, dx * 0.5)
+    }
+    elbowY = attachY
+  } else {
+    attachX = Math.max(cardLeft + padX, Math.min(cardRight - padX, anchorX))
+    if (isAboveCard) {
+      attachY = cardTop
+      elbowY = cardTop - Math.min(20, dy * 0.5)
+    } else {
+      attachY = cardBottom
+      elbowY = cardBottom + Math.min(20, dy * 0.5)
+    }
+    elbowX = attachX
+  }
 
   return {
-    anchorX: pos.x,
-    anchorY: pos.y,
+    anchorX,
+    anchorY,
     elbowX,
     elbowY,
     cardLeft,
     cardTop,
     attachX,
     attachY,
+    showLeader: true,
   }
 })
 
@@ -117,7 +247,11 @@ const polylinePoints = computed<string>(() => {
     class="pointer-events-none fixed inset-0 z-20"
   >
     <!-- 1px SVG Tethered Callout Leader Polyline -->
-    <svg class="h-full w-full overflow-visible">
+    <svg
+      v-if="layout.showLeader"
+      :key="`hub-svg-${store.selectedHubConfig.hubId}`"
+      class="wms-callout-fade h-full w-full overflow-visible"
+    >
       <polyline
         :points="polylinePoints"
         fill="none"
@@ -140,7 +274,9 @@ const polylinePoints = computed<string>(() => {
 
     <!-- Floating Frosted Hub Telemetry & Drill-Down Card -->
     <aside
-      class="hud-surface pointer-events-auto fixed w-[304px] rounded-xl p-3.5"
+      :key="store.selectedHubConfig.hubId"
+      ref="cardRef"
+      class="hud-surface wms-callout-enter pointer-events-auto fixed w-[304px] rounded-xl p-3.5"
       :style="{
         left: `${layout.cardLeft}px`,
         top: `${layout.cardTop}px`,

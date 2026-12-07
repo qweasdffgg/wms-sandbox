@@ -24,10 +24,19 @@ export interface UrbanDeliveryBranch {
 }
 
 // 1. Tomei / Shin-Tomei Expressway (E1 / E1A): Tokyo Bay CDC <-> Nagoya RDC
+// Exits Tokyo Bay CDC via Shutoko Bayshore Route B (Tokyo Port Tunnel) -> Oi JCT -> C2 -> Tokyo IC
 const TOMEI_COORDS: readonly LngLatTuple[] = [
-  [139.7745, 35.6192], // Tokyo Bay CDC (JP-TYO)
-  [139.725, 35.622],
-  [139.635, 35.591], // Tokyo IC
+  [139.7745, 35.6192], // Tokyo Bay CDC (JP-TYO, Aomi)
+  [139.7742, 35.6238], // Aomi / Bayshore Route 357 access (on land)
+  [139.7705, 35.6215], // Tokyo Port Tunnel East Portal (south edge of Shiokaze Park)
+  [139.7643, 35.6178], // Tokyo Port Tunnel Mid-Channel (Bayshore Route B)
+  [139.7558, 35.6119], // Tokyo Port Tunnel West Portal (Yashio-Kita south edge)
+  [139.7530, 35.6100], // Oi JCT
+  [139.7485, 35.6125], // Shutoko C2 Northbound Ramp
+  [139.7445, 35.6168], // Higashi-Shinagawa 3-chome
+  [139.7410, 35.6202], // Higashi-Shinagawa 2-chome (Yamate Tunnel South)
+  [139.7250, 35.6225], // Osaki / Gotanda (C2)
+  [139.6350, 35.5910], // Tokyo IC
   [139.505, 35.524], // Yokohama-Machida
   [139.366, 35.432], // Atsugi
   [139.205, 35.352], // Hadano-Nakai
@@ -96,9 +105,16 @@ const SANYO_COORDS: readonly LngLatTuple[] = [
 ]
 
 // 4. Tohoku Expressway + Seikan Corridor + Do-o Expressway (E4 / E5): Tokyo Bay <-> Sapporo FDC
+// Exits Tokyo Bay CDC via Bayshore Route B -> Ariake West Canal Bridge -> Ariake JCT -> Tatsumi JCT -> Route 9
 const TOHOKU_HOKKAIDO_COORDS: readonly LngLatTuple[] = [
-  [139.7745, 35.6192], // Tokyo Bay CDC (JP-TYO)
-  [139.812, 35.728], // Shutoko Central Loop
+  [139.7745, 35.6192], // Tokyo Bay CDC (JP-TYO, Aomi)
+  [139.7765, 35.6242], // Aomi / Bayshore Eastbound
+  [139.7845, 35.6282], // Ariake West Canal Bridge (Bayshore Route B)
+  [139.7918, 35.6312], // Ariake JCT
+  [139.8058, 35.6378], // Shinonome / Bayshore Route B
+  [139.8095, 35.6452], // Tatsumi JCT (Shutoko Route 9 Fukagawa)
+  [139.8045, 35.6685], // Kiba / Fukagawa
+  [139.8120, 35.7280], // Shutoko Central Loop
   [139.735, 35.845], // Kawaguchi JCT
   [139.678, 36.058], // Kuki
   [139.772, 36.318], // Sano / Tochigi
@@ -186,17 +202,21 @@ export const JAPAN_HIGHWAY_CORRIDORS: readonly HighwayCorridorRoute[] = [
 ]
 
 export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
-  // Tokyo Bay feeders (visible at Tokyo Bay 3D City zoom 13.8)
+  // Tokyo Bay feeders (aligned to real Rainbow Bridge, Ariake/Toyosu bridges & Tokyo Port Tunnel for Tokyo Bay 3D)
   {
     id: 'URB-TYO-CBD',
     hubId: 'JP-TYO',
     name: '东京湾→彩虹大桥/芝浦/丸之内 CBD 支线',
     destinationName: '东京丸之内 / 涩谷',
     coordinates: [
-      [139.7745, 35.6192], // Tokyo Bay CDC (Odaiba / Ariake West)
-      [139.7712, 35.6295], // Daiba Ramp
-      [139.7632, 35.6365], // Rainbow Bridge
-      [139.7545, 35.6438], // Shibaura JCT
+      [139.7745, 35.6192], // Tokyo Bay CDC (Aomi / Higashi-Yashio)
+      [139.7738, 35.6238], // Aomi / Bayshore Ramp (land)
+      [139.7755, 35.6288], // Odaiba Land Deck
+      [139.7718, 35.6326], // Daiba Bridge Approach
+      [139.7632, 35.6366], // Rainbow Bridge Main Span
+      [139.7564, 35.6387], // Rainbow Bridge West Pier
+      [139.7536, 35.6416], // Shibaura Spiral Loop
+      [139.7548, 35.6475], // Shibaura JCT
       [139.7585, 35.6625], // Shimbashi
       [139.7662, 35.6812], // Tokyo Marunouchi
     ],
@@ -207,10 +227,15 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '东京湾→有明/丰洲/银座临海支线',
     destinationName: '丰洲市场 / 银座商圈',
     coordinates: [
-      [139.7745, 35.6192],
-      [139.7865, 35.6288], // Ariake JCT
-      [139.7918, 35.6415], // Toyosu Market
-      [139.7825, 35.6548], // Harumi / Tsukiji
+      [139.7745, 35.6192], // Tokyo Bay CDC (Aomi)
+      [139.7765, 35.6242], // Aomi / Route 357 Eastbound (land)
+      [139.7845, 35.6282], // Ariake West Canal Bridge
+      [139.7892, 35.6312], // Ariake JCT / Tennis Park (land)
+      [139.7892, 35.6400], // Ariake Kita Bridge
+      [139.7855, 35.6455], // Toyosu Market (land)
+      [139.7785, 35.6505], // Toyosu Ohashi Bridge
+      [139.7755, 35.6545], // Harumi (land)
+      [139.7702, 35.6602], // Tsukiji Ohashi Bridge
       [139.7675, 35.6712], // Ginza
     ],
   },
@@ -220,25 +245,32 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '东京湾→大井/羽田/横滨临海工业支线',
     destinationName: '横滨港未来 / 京滨工业带',
     coordinates: [
-      [139.7745, 35.6192],
-      [139.7615, 35.6052], // Oi Wharf
-      [139.7492, 35.5715], // Haneda Bayshore
-      [139.715, 35.525],
-      [139.675, 35.485],
-      [139.638, 35.452],
+      [139.7745, 35.6192], // Tokyo Bay CDC (Aomi)
+      [139.7742, 35.6238], // Aomi / Bayshore Route B access (on land)
+      [139.7705, 35.6215], // Tokyo Port Tunnel East Portal (south edge of Shiokaze Park)
+      [139.7643, 35.6178], // Tokyo Port Tunnel Mid-Channel (Bayshore Route B)
+      [139.7558, 35.6119], // Tokyo Port Tunnel West Portal (Yashio-Kita south edge)
+      [139.7530, 35.6100], // Oi JCT
+      [139.7505, 35.6050], // Bayshore Route B Southbound
+      [139.7495, 35.5960], // Oi Wharf (Bayshore Route B)
+      [139.7545, 35.5685], // Haneda Bayshore
+      [139.7260, 35.5260], // Kawasaki Bayshore
+      [139.6790, 35.4685], // Daikoku / Bay Bridge Approach
+      [139.6380, 35.4520], // Yokohama Minato Mirai
     ],
   },
-  // Osaka Bay feeders
+  // Osaka Bay feeders (aligned via Nanko Bridge & Hanshin Route 5 Bayshore)
   {
     id: 'URB-OSA-CBD',
     hubId: 'JP-OSA',
     name: '大阪南港→梅田/难波支线',
     destinationName: '大阪梅田 / 难波 CBD',
     coordinates: [
-      [135.4150, 34.6360],
-      [135.458, 34.652],
-      [135.498, 34.668],
-      [135.498, 34.702],
+      [135.4150, 34.6360], // Osaka Bay CDC (Nanko)
+      [135.4380, 34.6320], // Nanko Bridge
+      [135.4680, 34.6380], // Suminoe
+      [135.4980, 34.6680], // Namba
+      [135.4980, 34.7020], // Umeda
     ],
   },
   {
@@ -247,10 +279,12 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
     name: '大阪南港→神户湾岸支线',
     destinationName: '神户三宫 / 六甲港',
     coordinates: [
-      [135.4150, 34.6360],
-      [135.388, 34.668],
-      [135.302, 34.705],
-      [135.1955, 34.6913],
+      [135.4150, 34.6360], // Osaka Bay CDC (Nanko)
+      [135.4080, 34.6580], // Yumeshima / Konohana Tunnel
+      [135.3980, 34.6820], // Hanshin Route 5 Bayshore
+      [135.3520, 34.7050], // Amagasaki Bayshore
+      [135.2850, 34.7080], // Ashiya / Higashinada
+      [135.1955, 34.6913], // Kobe Sannomiya
     ],
   },
   // Nagoya Port feeders
@@ -330,25 +364,32 @@ export const JAPAN_URBAN_BRANCHES: readonly UrbanDeliveryBranch[] = [
   },
 ]
 
+const HIGHWAY_COORDS_BY_PAIR = new Map<string, readonly LngLatTuple[]>()
+
+for (const hwy of JAPAN_HIGHWAY_CORRIDORS) {
+  HIGHWAY_COORDS_BY_PAIR.set(`${hwy.fromHubId}->${hwy.toHubId}`, hwy.coordinates)
+  HIGHWAY_COORDS_BY_PAIR.set(`${hwy.toHubId}->${hwy.fromHubId}`, hwy.coordinates.slice().reverse())
+}
+
 export function findHighwayCoordinates(
   fromHubId: string,
   toHubId: string,
 ): readonly LngLatTuple[] | null {
-  for (const hwy of JAPAN_HIGHWAY_CORRIDORS) {
-    if (hwy.fromHubId === fromHubId && hwy.toHubId === toHubId) {
-      return hwy.coordinates
-    }
-    if (hwy.fromHubId === toHubId && hwy.toHubId === fromHubId) {
-      return hwy.coordinates.slice().reverse()
-    }
-  }
-  return null
+  return HIGHWAY_COORDS_BY_PAIR.get(`${fromHubId}->${toHubId}`) ?? null
 }
 
 export interface SampledRoutePose {
   readonly lon: number
   readonly lat: number
   readonly bearingDeg: number
+}
+
+export interface PrecomputedPolyline {
+  readonly coordinates: readonly LngLatTuple[]
+  readonly cumulativeLengths: Float64Array
+  readonly segmentLengths: Float64Array
+  readonly segmentBearings: Float64Array
+  readonly totalLength: number
 }
 
 function segmentLengthDeg(a: LngLatTuple, b: LngLatTuple): number {
@@ -366,9 +407,74 @@ function computeBearingDeg(a: LngLatTuple, b: LngLatTuple): number {
   return ((rad * 180) / Math.PI + 360) % 360
 }
 
+const POLYLINE_CACHE = new WeakMap<readonly LngLatTuple[], PrecomputedPolyline>()
+
+function buildPrecomputedPolyline(coords: readonly LngLatTuple[]): PrecomputedPolyline {
+  const count = coords.length
+  const segCount = Math.max(0, count - 1)
+  const cumulativeLengths = new Float64Array(count)
+  const segmentLengths = new Float64Array(segCount)
+  const segmentBearings = new Float64Array(segCount)
+
+  let totalLength = 0
+  for (let i = 0; i < segCount; i += 1) {
+    const a = coords[i]!
+    const b = coords[i + 1]!
+    const len = segmentLengthDeg(a, b)
+    segmentLengths[i] = len
+    segmentBearings[i] = computeBearingDeg(a, b)
+    totalLength += len
+    cumulativeLengths[i + 1] = totalLength
+  }
+
+  return {
+    coordinates: coords,
+    cumulativeLengths,
+    segmentLengths,
+    segmentBearings,
+    totalLength,
+  }
+}
+
+export function getPrecomputedPolyline(coords: readonly LngLatTuple[]): PrecomputedPolyline {
+  let cached = POLYLINE_CACHE.get(coords)
+  if (!cached) {
+    cached = buildPrecomputedPolyline(coords)
+    POLYLINE_CACHE.set(coords, cached)
+  }
+  return cached
+}
+
+// Eagerly populate WeakMap cache for all built-in corridors (both directions) & urban branches
+for (const coords of HIGHWAY_COORDS_BY_PAIR.values()) {
+  getPrecomputedPolyline(coords)
+}
+for (const branch of JAPAN_URBAN_BRANCHES) {
+  getPrecomputedPolyline(branch.coordinates)
+}
+
+function findSegmentIndex(cumulativeLengths: Float64Array, targetDist: number): number {
+  const segCount = cumulativeLengths.length - 1
+  if (segCount <= 1) {
+    return 0
+  }
+  let lo = 0
+  let hi = segCount - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (cumulativeLengths[mid + 1]! < targetDist) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  return lo
+}
+
 /**
  * Samples an exact interpolated position and compass heading along a geographic polyline
- * for progress t in [0, 1].
+ * for progress t in [0, 1] using O(log N) binary search over precomputed cumulative arc lengths
+ * with zero per-frame trig or segment array allocations.
  */
 export function sampleRoutePose(
   coords: readonly LngLatTuple[],
@@ -380,55 +486,91 @@ export function sampleRoutePose(
     return { lon: pt[0], lat: pt[1], bearingDeg: 0 }
   }
 
-  let totalLen = 0
-  const segLens: number[] = []
-  for (let i = 1; i < coords.length; i += 1) {
-    const len = segmentLengthDeg(coords[i - 1]!, coords[i]!)
-    segLens.push(len)
-    totalLen += len
-  }
-  if (totalLen <= 1e-9) {
+  const poly = getPrecomputedPolyline(coords)
+  if (poly.totalLength <= 1e-9) {
     const pt = coords[0]!
     return { lon: pt[0], lat: pt[1], bearingDeg: 0 }
   }
 
-  const targetDist = t * totalLen
-  let acc = 0
-  for (let i = 0; i < segLens.length; i += 1) {
-    const len = segLens[i]!
-    if (acc + len >= targetDist || i === segLens.length - 1) {
-      const localT = len > 1e-9 ? Math.max(0, Math.min(1, (targetDist - acc) / len)) : 0
-      const a = coords[i]!
-      const b = coords[i + 1]!
-      return {
-        lon: a[0] + (b[0] - a[0]) * localT,
-        lat: a[1] + (b[1] - a[1]) * localT,
-        bearingDeg: computeBearingDeg(a, b),
-      }
-    }
-    acc += len
-  }
+  const targetDist = t * poly.totalLength
+  const segIdx = findSegmentIndex(poly.cumulativeLengths, targetDist)
+  const segLen = poly.segmentLengths[segIdx]!
+  const segStartDist = poly.cumulativeLengths[segIdx]!
+  const localT = segLen > 1e-9 ? Math.max(0, Math.min(1, (targetDist - segStartDist) / segLen)) : 0
 
-  const last = coords[coords.length - 1]!
-  const prev = coords[coords.length - 2]!
-  return { lon: last[0], lat: last[1], bearingDeg: computeBearingDeg(prev, last) }
+  const a = coords[segIdx]!
+  const b = coords[segIdx + 1]!
+  return {
+    lon: a[0] + (b[0] - a[0]) * localT,
+    lat: a[1] + (b[1] - a[1]) * localT,
+    bearingDeg: poly.segmentBearings[segIdx]!,
+  }
 }
 
 /**
- * Extracts a short trailing polyline segment behind progress t for glowing vehicle wake trails.
+ * Extracts an exact curve-hugging trailing polyline slice behind progress t
+ * using precomputed cumulative lengths (zero trig, emits exact intermediate vertices
+ * so wakes and corridor flow pulses hug every expressway curve accurately).
  */
 export function sliceRouteTrail(
   coords: readonly LngLatTuple[],
   tEnd: number,
   trailLengthFraction: number = 0.08,
-): readonly LngLatTuple[] {
-  const t0 = Math.max(0, tEnd - trailLengthFraction)
-  const steps = 6
-  const out: LngLatTuple[] = []
-  for (let i = 0; i <= steps; i += 1) {
-    const tt = t0 + ((tEnd - t0) * i) / steps
-    const pose = sampleRoutePose(coords, tt)
-    out.push([pose.lon, pose.lat])
+): [number, number][] {
+  if (coords.length < 2) {
+    const pt = coords[0] ?? [139.7745, 35.6192]
+    return [
+      [pt[0], pt[1]],
+      [pt[0], pt[1]],
+    ]
   }
+
+  const poly = getPrecomputedPolyline(coords)
+  if (poly.totalLength <= 1e-9) {
+    const pt = coords[0]!
+    return [
+      [pt[0], pt[1]],
+      [pt[0], pt[1]],
+    ]
+  }
+
+  const clampedEnd = Math.max(0, Math.min(1, tEnd))
+  const clampedStart = Math.max(0, clampedEnd - Math.max(0, trailLengthFraction))
+  const startDist = clampedStart * poly.totalLength
+  const endDist = clampedEnd * poly.totalLength
+
+  const startIdx = findSegmentIndex(poly.cumulativeLengths, startDist)
+  const endIdx = findSegmentIndex(poly.cumulativeLengths, endDist)
+
+  const startSegLen = poly.segmentLengths[startIdx]!
+  const startLocalT =
+    startSegLen > 1e-9
+      ? Math.max(0, Math.min(1, (startDist - poly.cumulativeLengths[startIdx]!) / startSegLen))
+      : 0
+  const sa = coords[startIdx]!
+  const sb = coords[startIdx + 1]!
+  const startPt: [number, number] = [
+    sa[0] + (sb[0] - sa[0]) * startLocalT,
+    sa[1] + (sb[1] - sa[1]) * startLocalT,
+  ]
+
+  const endSegLen = poly.segmentLengths[endIdx]!
+  const endLocalT =
+    endSegLen > 1e-9
+      ? Math.max(0, Math.min(1, (endDist - poly.cumulativeLengths[endIdx]!) / endSegLen))
+      : 0
+  const ea = coords[endIdx]!
+  const eb = coords[endIdx + 1]!
+  const endPt: [number, number] = [
+    ea[0] + (eb[0] - ea[0]) * endLocalT,
+    ea[1] + (eb[1] - ea[1]) * endLocalT,
+  ]
+
+  const out: [number, number][] = [startPt]
+  for (let v = startIdx + 1; v <= endIdx; v += 1) {
+    const pt = coords[v]!
+    out.push([pt[0], pt[1]])
+  }
+  out.push(endPt)
   return out
 }

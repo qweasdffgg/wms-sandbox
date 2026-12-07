@@ -23,6 +23,7 @@ import { useWmsStore } from '@/stores/wmsStore'
 const emit = defineEmits<{
   capturePng: []
   requestImportJson: []
+  returnToL1: []
 }>()
 
 interface PaletteItem {
@@ -51,6 +52,7 @@ const store = useWmsStore()
 const query = ref('')
 const activeIndex = ref(0)
 const inputRef = ref<HTMLInputElement | null>(null)
+const listRef = ref<HTMLDivElement | null>(null)
 
 const allItems = computed<readonly PaletteItem[]>(() => {
   const hubItems: PaletteItem[] = store.hubs.map((hub) => ({
@@ -69,7 +71,7 @@ const allItems = computed<readonly PaletteItem[]>(() => {
       label: '切换至 L1 日本全境多仓控制塔',
       keywords: 'l1 region map japan control tower overview',
       icon: 'globe',
-      action: () => store.returnToRegionControlTower(),
+      action: () => emit('returnToL1'),
     },
     {
       id: 'view-l2',
@@ -250,6 +252,7 @@ function onGlobalKeyDown(event: KeyboardEvent): void {
 
   if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopImmediatePropagation()
     store.setCommandPaletteOpen(false)
     return
   }
@@ -290,6 +293,13 @@ watch(query, () => {
   activeIndex.value = 0
 })
 
+watch(activeIndex, async (idx) => {
+  if (!store.commandPaletteOpen) return
+  await nextTick()
+  const el = listRef.value?.querySelector<HTMLElement>(`[data-palette-idx="${idx}"]`)
+  el?.scrollIntoView({ block: 'nearest' })
+})
+
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKeyDown)
 })
@@ -300,87 +310,90 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    v-if="store.commandPaletteOpen"
-    class="fixed inset-0 z-50 flex items-start justify-center bg-[#0B0C0E]/70 pt-[12vh] backdrop-blur-xs"
-    @click.self="store.setCommandPaletteOpen(false)"
-  >
+  <Transition name="wms-fade">
     <div
-      class="w-full max-w-[580px] overflow-hidden rounded-xl border border-slate-400/20 bg-[#0D131F]/95 shadow-2xl backdrop-blur-xl"
+      v-if="store.commandPaletteOpen"
+      class="fixed inset-0 z-50 flex items-start justify-center bg-[#0E1624]/70 pt-[12vh] backdrop-blur-sm"
+      @click.self="store.setCommandPaletteOpen(false)"
     >
-      <!-- Search Input -->
-      <div class="flex items-center gap-2.5 border-b border-slate-400/15 px-4 py-3">
-        <Search class="h-4 w-4 text-[#38BDF8]" />
-        <input
-          ref="inputRef"
-          v-model="query"
-          type="text"
-          placeholder="输入命令、枢纽代码或操作（如 DP、重排、CSV、JP-OSA）..."
-          class="font-numeric w-full bg-transparent text-xs text-[#F1F5F9] placeholder-[#64748B] focus:outline-none"
-        />
-        <span
-          class="font-numeric rounded border border-slate-400/20 px-1.5 py-0.5 text-[10px] text-[#94A3B8]"
-        >
-          ESC
-        </span>
-      </div>
-
-      <!-- Filtered Command List -->
-      <div class="max-h-[360px] overflow-y-auto py-1.5">
-        <div
-          v-if="filteredItems.length === 0"
-          class="font-numeric px-4 py-6 text-center text-xs text-[#64748B]"
-        >
-          无匹配命令
+      <div
+        class="hud-modal-surface w-full max-w-[580px] overflow-hidden rounded-xl"
+      >
+        <!-- Search Input -->
+        <div class="flex items-center gap-2.5 border-b border-slate-400/15 px-4 py-3">
+          <Search class="h-4 w-4 text-[#38BDF8]" />
+          <input
+            ref="inputRef"
+            v-model="query"
+            type="text"
+            placeholder="输入命令、枢纽代码或操作（如 DP、重排、CSV、JP-OSA）..."
+            class="font-numeric w-full bg-transparent text-xs text-[#F1F5F9] placeholder-[#64748B] focus:outline-none"
+          />
+          <span
+            class="font-numeric rounded border border-slate-400/20 px-1.5 py-0.5 text-[10px] text-[#94A3B8]"
+          >
+            ESC
+          </span>
         </div>
 
-        <button
-          v-for="(item, idx) in filteredItems"
-          :key="item.id"
-          type="button"
-          class="flex w-full cursor-pointer items-center justify-between px-4 py-2 text-left text-xs transition-colors"
-          :class="
-            idx === activeIndex
-              ? 'bg-sky-400/15 text-[#F8FAFC]'
-              : 'text-[#CBD5E1] hover:bg-slate-800/50 hover:text-[#F8FAFC]'
-          "
-          @mouseenter="activeIndex = idx"
-          @click="executeItem(item)"
+        <!-- Filtered Command List -->
+        <div ref="listRef" class="hud-scroll max-h-[360px] overflow-y-auto py-1.5">
+          <div
+            v-if="filteredItems.length === 0"
+            class="font-numeric px-4 py-6 text-center text-xs text-[#64748B]"
+          >
+            无匹配命令
+          </div>
+
+          <button
+            v-for="(item, idx) in filteredItems"
+            :key="item.id"
+            :data-palette-idx="idx"
+            type="button"
+            class="flex w-full cursor-pointer items-center justify-between px-4 py-2 text-left text-xs transition-colors"
+            :class="
+              idx === activeIndex
+                ? 'bg-sky-400/15 text-[#F8FAFC]'
+                : 'text-[#CBD5E1] hover:bg-slate-800/50 hover:text-[#F8FAFC]'
+            "
+            @mouseenter="activeIndex = idx"
+            @click="executeItem(item)"
+          >
+            <div class="flex items-center gap-2.5">
+              <Globe2 v-if="item.icon === 'globe'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+              <Building2 v-else-if="item.icon === 'hub'" class="h-3.5 w-3.5 text-[#F59E0B]" />
+              <Grid2x2 v-else-if="item.icon === 'grid'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+              <Scissors v-else-if="item.icon === 'cutaway'" class="h-3.5 w-3.5 text-[#94A3B8]" />
+              <Zap v-else-if="item.icon === 'perf'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+              <Sparkles v-else-if="item.icon === 'reslot'" class="h-3.5 w-3.5 text-[#F59E0B]" />
+              <Plus v-else-if="item.icon === 'wave'" class="h-3.5 w-3.5 text-[#10B981]" />
+              <BarChart3 v-else-if="item.icon === 'chart'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+              <BookOpen v-else-if="item.icon === 'book'" class="h-3.5 w-3.5 text-[#94A3B8]" />
+              <Download v-else-if="item.icon === 'download'" class="h-3.5 w-3.5 text-[#38BDF8]" />
+              <Upload v-else-if="item.icon === 'upload'" class="h-3.5 w-3.5 text-[#F59E0B]" />
+              <Camera v-else-if="item.icon === 'camera'" class="h-3.5 w-3.5 text-[#94A3B8]" />
+              <RotateCcw v-else class="h-3.5 w-3.5 text-[#F59E0B]" />
+              <span>{{ item.label }}</span>
+            </div>
+
+            <div class="font-numeric flex items-center gap-2 text-[10px]">
+              <span class="text-[#64748B]">{{ item.group }}</span>
+              <CornerDownLeft v-if="idx === activeIndex" class="h-3 w-3 text-[#38BDF8]" />
+            </div>
+          </button>
+        </div>
+
+        <!-- Footer Shortcut Legend -->
+        <div
+          class="font-numeric flex items-center justify-between border-t border-slate-400/15 bg-slate-950/60 px-4 py-1.5 text-[10px] text-[#64748B]"
         >
-          <div class="flex items-center gap-2.5">
-            <Globe2 v-if="item.icon === 'globe'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <Building2 v-else-if="item.icon === 'hub'" class="h-3.5 w-3.5 text-[#F59E0B]" />
-            <Grid2x2 v-else-if="item.icon === 'grid'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <Scissors v-else-if="item.icon === 'cutaway'" class="h-3.5 w-3.5 text-[#94A3B8]" />
-            <Zap v-else-if="item.icon === 'perf'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <Sparkles v-else-if="item.icon === 'reslot'" class="h-3.5 w-3.5 text-[#F59E0B]" />
-            <Plus v-else-if="item.icon === 'wave'" class="h-3.5 w-3.5 text-[#10B981]" />
-            <BarChart3 v-else-if="item.icon === 'chart'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <BookOpen v-else-if="item.icon === 'book'" class="h-3.5 w-3.5 text-[#94A3B8]" />
-            <Download v-else-if="item.icon === 'download'" class="h-3.5 w-3.5 text-[#38BDF8]" />
-            <Upload v-else-if="item.icon === 'upload'" class="h-3.5 w-3.5 text-[#F59E0B]" />
-            <Camera v-else-if="item.icon === 'camera'" class="h-3.5 w-3.5 text-[#94A3B8]" />
-            <RotateCcw v-else class="h-3.5 w-3.5 text-[#F59E0B]" />
-            <span>{{ item.label }}</span>
-          </div>
-
-          <div class="font-numeric flex items-center gap-2 text-[10px]">
-            <span class="text-[#64748B]">{{ item.group }}</span>
-            <CornerDownLeft v-if="idx === activeIndex" class="h-3 w-3 text-[#38BDF8]" />
-          </div>
-        </button>
-      </div>
-
-      <!-- Footer Shortcut Legend -->
-      <div
-        class="font-numeric flex items-center justify-between border-t border-slate-400/15 bg-slate-950/65 px-4 py-1.5 text-[10px] text-[#64748B]"
-      >
-        <span class="flex items-center gap-1">
-          <Command class="h-3 w-3" />
-          Ctrl+K / Cmd+K 随时呼出
-        </span>
-        <span>↑↓ 导航 · Enter 执行 · Esc 关闭</span>
+          <span class="flex items-center gap-1">
+            <Command class="h-3 w-3" />
+            Ctrl+K / Cmd+K 随时呼出
+          </span>
+          <span>↑↓ 导航 · Enter 执行 · Esc 关闭</span>
+        </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>

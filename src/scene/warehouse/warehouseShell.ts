@@ -14,7 +14,12 @@ interface ShellBox {
 }
 
 interface AnimatedDockShutter {
-  readonly mesh: THREE.Mesh
+  readonly instanceIndex: number
+  readonly side: 'west' | 'east'
+  readonly bayIndex: number
+  readonly wallX: number
+  readonly z: number
+  readonly widthZ: number
   readonly closedHeight: number
   readonly topY: number
   currentOpen: number
@@ -23,21 +28,27 @@ interface AnimatedDockShutter {
 /**
  * Modern Prologis / GLP Architectural Steel-Frame Warehouse Shell:
  * - Cold light-slate corrugated steel cladding (#283548), high-level clerestory daylight windows,
- *   precise H-beam structural columns & open-web roof trusses (#64748B)
- * - Ceiling-hung cool-white industrial high-bay LED linear light strips
- * - Smart 3/4 cutaway gracefully hides near-camera (+Z front & +X East upper) walls and roof deck
- *   while preserving full architectural steel depth along far walls & overhead rafters
- * - 6 motorized roll-up loading dock doors synced live with docked semi-trucks
+ *   precise H-beam structural columns & clean transverse portal roof rafters (#64748B)
+ * - Smart 3/4 cutaway cleanly hides near-camera (+Z South & +X East upper) walls and roof deck
+ *   with zero cluttered longitudinal LED bars crossing over floor markings
+ * - Explicit closed-shell mode (`剖切` OFF) renders a 100% solid opaque exterior
+ *   (`transparent: false, depthWrite: true`, zero ghostly X-ray bleed) on all 5 hubs
+ * - 6 motorized roll-up loading dock doors batched into a single InstancedMesh (1 DrawCall)
  */
 export class WarehouseShell {
   public readonly group = new THREE.Group()
   private readonly cutawayMesh: THREE.InstancedMesh
   private readonly cutawayMat: THREE.MeshStandardMaterial
-  private readonly overheadTrussGroup = new THREE.Group()
-  private readonly westShutters: AnimatedDockShutter[] = []
-  private readonly eastShutters: AnimatedDockShutter[] = []
+  private readonly overheadRaftersMesh: THREE.InstancedMesh
+  private readonly shutterMesh: THREE.InstancedMesh
+  private readonly shutters: AnimatedDockShutter[] = []
   private readonly disposables: Array<{ dispose(): void }> = []
+  private readonly scratchDummy = new THREE.Object3D()
+
   private currentOpacity = 0
+  private cutawayOpaqueState = false
+  private hideNearEastShutters = true
+  private shutterLayoutDirty = true
 
   public constructor(topology: WarehouseTopology) {
     this.group.name = 'warehouse-shell-architectural'
@@ -49,16 +60,15 @@ export class WarehouseShell {
     const staticBoxes: ShellBox[] = []
     const cutawayBoxes: ShellBox[] = []
     const overheadBoxes: ShellBox[] = []
-    const ledStripBoxes: ShellBox[] = []
     const windowBoxes: ShellBox[] = []
 
     const colStep = Math.max(8, lenM / Math.max(6, Math.round(lenM / 10)))
-    const doorZPositions = [depthM * 0.24, depthM * 0.5, depthM * 0.76]
+    const doorZPositions = [depthM * 0.24, depthM * 0.5, depthM * 0.76] as const
     const doorWidthZ = 3.1
     const doorTopY = 3.65
 
     // -----------------------------------------------------------------------
-    // 1. Structural Steel H-Columns, Overhead Rafters & High-Bay LED Light Strips
+    // 1. Structural Steel H-Columns & Clean Transverse Portal Rafters
     // -----------------------------------------------------------------------
     for (let x = 0; x <= lenM + 0.01; x += colStep) {
       const clampedX = Math.min(lenM, x)
@@ -84,68 +94,33 @@ export class WarehouseShell {
       })
       cutawayBoxes.push({
         cx: clampedX,
-        cy: (heightM + 0.7) / 2,
-        cz: depthM,
+        cy: (heightM - 1.0 + 0.7) / 2,
+        cz: depthM + 0.18,
         sx: 0.34,
-        sy: heightM - 0.7,
-        sz: 0.34,
+        sy: Math.max(1, heightM - 1.7),
+        sz: 0.36,
         colorHex: 0x475569,
       })
 
-      // Overhead steel H-beam rafters & slender open-web truss bottom chords (hidden in 2D Ortho only)
+      // Clean transverse steel H-beam portal rafters (zero cluttered longitudinal bars in cutaway!)
       overheadBoxes.push({
         cx: clampedX,
         cy: heightM - 0.16,
         cz: depthM / 2,
         sx: 0.22,
-        sy: 0.32,
+        sy: 0.3,
         sz: depthM,
         colorHex: 0x64748b,
       })
       overheadBoxes.push({
         cx: clampedX,
-        cy: heightM - 0.62,
+        cy: heightM - 0.54,
         cz: depthM / 2,
-        sx: 0.12,
-        sy: 0.12,
-        sz: depthM - 0.6,
+        sx: 0.1,
+        sy: 0.1,
+        sz: depthM - 0.8,
         colorHex: 0x475569,
       })
-    }
-
-    // Longitudinal roof steel purlin rails & ceiling-hung cool-white industrial LED linear light bars
-    const purlinZs = [depthM * 0.22, depthM * 0.5, depthM * 0.78]
-    for (const pz of purlinZs) {
-      overheadBoxes.push({
-        cx: lenM / 2,
-        cy: heightM - 0.36,
-        cz: pz,
-        sx: lenM,
-        sy: 0.14,
-        sz: 0.16,
-        colorHex: 0x64748b,
-      })
-      // High-bay industrial LED linear luminaires suspended beneath purlins
-      for (let lx = 6; lx <= lenM - 6; lx += 8.5) {
-        overheadBoxes.push({
-          cx: lx,
-          cy: heightM - 0.66,
-          cz: pz,
-          sx: 3.4,
-          sy: 0.1,
-          sz: 0.32,
-          colorHex: 0x334155,
-        })
-        ledStripBoxes.push({
-          cx: lx,
-          cy: heightM - 0.72,
-          cz: pz,
-          sx: 3.2,
-          sy: 0.05,
-          sz: 0.22,
-          colorHex: 0xf8fafc,
-        })
-      }
     }
 
     // -----------------------------------------------------------------------
@@ -202,7 +177,7 @@ export class WarehouseShell {
       sx: lenM - 0.8,
       sy: clerestoryTopY - clerestoryBottomY,
       sz: 0.12,
-      colorHex: 0x93c5fd,
+      colorHex: 0xbae6fd,
     })
 
     // -----------------------------------------------------------------------
@@ -210,13 +185,12 @@ export class WarehouseShell {
     // -----------------------------------------------------------------------
     const boxGeo = new THREE.BoxGeometry(1, 1, 1)
     const shutterMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b,
-      roughness: 0.48,
-      metalness: 0.52,
+      color: 0x73849c,
+      roughness: 0.44,
+      metalness: 0.54,
     })
 
     const buildDockEndWall = (wallX: number, isShipping: boolean): void => {
-      // Upper cladding above dock doors: permanent on far West wall, cutaway on near-camera East wall!
       const upperTarget = isShipping ? cutawayBoxes : staticBoxes
       if (!isShipping) {
         upperTarget.push({
@@ -244,23 +218,34 @@ export class WarehouseShell {
           sx: 0.12,
           sy: clerestoryTopY - clerestoryBottomY,
           sz: depthM - 1.2,
-          colorHex: 0x93c5fd,
+          colorHex: 0xbae6fd,
         })
       } else {
+        // Solid East Shipping upper cladding + architectural parapet fascia when closed (zero corner overlap)
         upperTarget.push({
           cx: wallX,
-          cy: (heightM + doorTopY) / 2,
+          cy: (heightM - 1.0 + doorTopY) / 2,
           cz: depthM / 2,
           sx: 0.26,
-          sy: heightM - doorTopY,
-          sz: depthM,
-          colorHex: 0x283548,
+          sy: Math.max(0.8, heightM - 1.0 - doorTopY),
+          sz: depthM - 0.04,
+          colorHex: 0x2a384c,
+        })
+        upperTarget.push({
+          cx: wallX,
+          cy: heightM - 0.43,
+          cz: depthM / 2,
+          sx: 0.32,
+          sy: 1.14,
+          sz: depthM + 0.06,
+          colorHex: 0x3b495e,
         })
       }
 
-      // Lower concrete piers & dock openings (trimmed cleanly at doorTopY on East so 3/4 view stays open!)
+      // Lower concrete piers & dock openings (trimmed cleanly at 1.8m on East in cutaway)
       let cursorZ = 0
-      for (const dz of doorZPositions) {
+      for (let bayIndex = 0; bayIndex < doorZPositions.length; bayIndex += 1) {
+        const dz = doorZPositions[bayIndex]!
         const openStart = dz - doorWidthZ / 2
         const pierW = openStart - cursorZ
         if (pierW > 0.2) {
@@ -286,8 +271,7 @@ export class WarehouseShell {
           }
         }
 
-        // Dock door header beam (cutaway on near East wall except bay 0 where truck is docked)
-        const headerTarget = isShipping && dz > depthM * 0.35 ? cutawayBoxes : staticBoxes
+        const headerTarget = isShipping && bayIndex >= 1 ? cutawayBoxes : staticBoxes
         headerTarget.push({
           cx: wallX,
           cy: doorTopY + 0.18,
@@ -299,7 +283,7 @@ export class WarehouseShell {
         })
 
         // Clean safety-yellow door frame jambs
-        const jambH = isShipping && dz > depthM * 0.35 ? 1.8 : doorTopY
+        const jambH = isShipping && bayIndex >= 1 ? 1.8 : doorTopY
         staticBoxes.push({
           cx: wallX,
           cy: jambH / 2,
@@ -319,25 +303,17 @@ export class WarehouseShell {
           colorHex: 0xeab308,
         })
 
-        // Animated motorized roll-up shutter curtain (keep East near bays subtle low height when cutaway)
-        const shutterMesh = new THREE.Mesh(boxGeo, shutterMat)
-        shutterMesh.position.set(wallX, doorTopY / 2, dz)
-        shutterMesh.scale.set(0.12, doorTopY, doorWidthZ)
-        shutterMesh.castShadow = true
-        shutterMesh.receiveShadow = true
-        this.group.add(shutterMesh)
-
-        const shutterRec: AnimatedDockShutter = {
-          mesh: shutterMesh,
+        this.shutters.push({
+          instanceIndex: this.shutters.length,
+          side: isShipping ? 'east' : 'west',
+          bayIndex,
+          wallX,
+          z: dz,
+          widthZ: doorWidthZ,
           closedHeight: doorTopY,
           topY: doorTopY,
           currentOpen: 0,
-        }
-        if (isShipping) {
-          this.eastShutters.push(shutterRec)
-        } else {
-          this.westShutters.push(shutterRec)
-        }
+        })
 
         cursorZ = dz + doorWidthZ / 2
       }
@@ -353,13 +329,33 @@ export class WarehouseShell {
           sz: endPierW,
           colorHex: 0x334155,
         })
+        if (isShipping) {
+          cutawayBoxes.push({
+            cx: wallX,
+            cy: (doorTopY + 1.8) / 2,
+            cz: cursorZ + endPierW / 2,
+            sx: 0.28,
+            sy: doorTopY - 1.8,
+            sz: endPierW,
+            colorHex: 0x334155,
+          })
+        }
       }
     }
 
     buildDockEndWall(-0.15, false)
     buildDockEndWall(lenM + 0.15, true)
 
-    // Near South camera-side low architectural curb (only 0.45m tall — zero obstruction!)
+    // Single InstancedMesh for all 6 animated roll-up dock shutters (1 DrawCall!)
+    this.shutterMesh = new THREE.InstancedMesh(boxGeo, shutterMat, this.shutters.length)
+    this.shutterMesh.name = 'warehouse-dock-shutters-instanced'
+    this.shutterMesh.castShadow = false
+    this.shutterMesh.receiveShadow = true
+    this.shutterMesh.frustumCulled = false
+    this.applyShutterMatrices()
+    this.group.add(this.shutterMesh)
+
+    // Near South camera-side low architectural curb (only 0.44m tall — zero obstruction!)
     staticBoxes.push({
       cx: lenM / 2,
       cy: 0.22,
@@ -370,41 +366,96 @@ export class WarehouseShell {
       colorHex: 0x334155,
     })
 
-    // Cutaway envelope: Near South wall upper cladding + insulated roof deck + skylight strips
+    // -----------------------------------------------------------------------
+    // 4. Solid Architectural Cutaway Envelope (Zero-Overlap South Wall + Roof Deck + Skylights + Coping)
+    // -----------------------------------------------------------------------
+    const southClerestoryBottomY = heightM - 1.85
+    const southClerestoryTopY = heightM - 1.0
+
+    // Concrete dado wainscot (0.44..2.00) + main insulated steel cladding (2.00..southClerestoryBottomY)
     cutawayBoxes.push({
       cx: lenM / 2,
-      cy: (heightM + 0.44) / 2,
+      cy: 1.22,
       cz: depthM + 0.15,
-      sx: lenM + 0.4,
-      sy: heightM - 0.44,
-      sz: 0.24,
-      colorHex: 0x283548,
+      sx: lenM + 0.44,
+      sy: 1.56,
+      sz: 0.28,
+      colorHex: 0x364559,
     })
     cutawayBoxes.push({
       cx: lenM / 2,
-      cy: heightM + 0.1,
-      cz: depthM / 2,
-      sx: lenM + 0.8,
-      sy: 0.22,
-      sz: depthM + 0.8,
-      colorHex: 0x1e293b,
+      cy: (southClerestoryBottomY + 2.0) / 2,
+      cz: depthM + 0.15,
+      sx: lenM + 0.42,
+      sy: Math.max(1, southClerestoryBottomY - 2.0),
+      sz: 0.26,
+      colorHex: 0x2b3a4f,
     })
+    // Recessed clerestory glazing accent band (strictly non-overlapping Y range)
+    cutawayBoxes.push({
+      cx: lenM / 2,
+      cy: (southClerestoryBottomY + southClerestoryTopY) / 2,
+      cz: depthM + 0.15,
+      sx: lenM + 0.38,
+      sy: southClerestoryTopY - southClerestoryBottomY,
+      sz: 0.2,
+      colorHex: 0x5c85b5,
+    })
+    // Top roof parapet fascia (southClerestoryTopY..heightM+0.14) + brushed-steel roof edge coping
+    cutawayBoxes.push({
+      cx: lenM / 2,
+      cy: (southClerestoryTopY + heightM + 0.14) / 2,
+      cz: depthM + 0.15,
+      sx: lenM + 0.52,
+      sy: heightM + 0.14 - southClerestoryTopY,
+      sz: 0.32,
+      colorHex: 0x3b4b61,
+    })
+    cutawayBoxes.push({
+      cx: lenM / 2,
+      cy: heightM + 0.22,
+      cz: depthM + 0.15,
+      sx: lenM + 0.68,
+      sy: 0.16,
+      sz: 0.42,
+      colorHex: 0x64748b,
+    })
+    cutawayBoxes.push({
+      cx: lenM + 0.16,
+      cy: heightM + 0.22,
+      cz: depthM / 2,
+      sx: 0.4,
+      sy: 0.16,
+      sz: depthM - 0.14,
+      colorHex: 0x64748b,
+    })
+    // Insulated standing-seam roof membrane deck (cleanly inset inside parapet coping — zero z-fighting!)
+    cutawayBoxes.push({
+      cx: lenM / 2,
+      cy: heightM + 0.08,
+      cz: depthM / 2,
+      sx: lenM - 0.04,
+      sy: 0.22,
+      sz: depthM - 0.04,
+      colorHex: 0x253245,
+    })
+    // Crisp architectural skylight daylight strips cleanly atop roof deck
     for (let sx = 8; sx < lenM - 6; sx += 12) {
       cutawayBoxes.push({
         cx: sx,
         cy: heightM + 0.23,
         cz: depthM / 2,
         sx: 3.0,
-        sy: 0.06,
-        sz: depthM - 4,
-        colorHex: 0x64748b,
+        sy: 0.08,
+        sz: depthM - 4.4,
+        colorHex: 0x7a92b0,
       })
     }
 
     const staticMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.58,
-      metalness: 0.42,
+      roughness: 0.54,
+      metalness: 0.44,
     })
     const staticMesh = this.buildInstancedBoxes(
       'warehouse-shell-static',
@@ -417,13 +468,13 @@ export class WarehouseShell {
 
     // Frosted clerestory daylight ribbon windows (subtle cool skylight glow)
     const windowMat = new THREE.MeshStandardMaterial({
-      color: 0x93c5fd,
-      emissive: new THREE.Color(0x60a5fa),
-      emissiveIntensity: 0.32,
-      roughness: 0.2,
-      metalness: 0.1,
+      color: 0xbae6fd,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 0.28,
+      roughness: 0.18,
+      metalness: 0.15,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.58,
     })
     const windowMesh = this.buildInstancedBoxes(
       'warehouse-clerestory-windows',
@@ -434,34 +485,25 @@ export class WarehouseShell {
     )
     this.group.add(windowMesh)
 
-    // Overhead structural steel rafters + high-bay LED linear light bars
+    // Clean transverse architectural steel rafters (no cluttered longitudinal LED bars)
     const overheadMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.46,
-      metalness: 0.64,
+      roughness: 0.42,
+      metalness: 0.65,
     })
-    const overheadMesh = this.buildInstancedBoxes(
+    this.overheadRaftersMesh = this.buildInstancedBoxes(
       'warehouse-overhead-trusses',
       boxGeo,
       overheadMat,
       overheadBoxes,
       false,
     )
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc })
-    const ledMesh = this.buildInstancedBoxes(
-      'warehouse-highbay-leds',
-      boxGeo,
-      ledMat,
-      ledStripBoxes,
-      false,
-    )
-    this.overheadTrussGroup.add(overheadMesh, ledMesh)
-    this.group.add(this.overheadTrussGroup)
+    this.group.add(this.overheadRaftersMesh)
 
     this.cutawayMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.62,
-      metalness: 0.34,
+      roughness: 0.56,
+      metalness: 0.36,
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -482,7 +524,6 @@ export class WarehouseShell {
       staticMat,
       windowMat,
       overheadMat,
-      ledMat,
       this.cutawayMat,
     )
   }
@@ -512,57 +553,92 @@ export class WarehouseShell {
     }
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.computeBoundingSphere()
     return mesh
+  }
+
+  private applyShutterMatrices(): void {
+    for (let i = 0; i < this.shutters.length; i += 1) {
+      const s = this.shutters[i]!
+      const hidden = this.hideNearEastShutters && s.side === 'east' && s.bayIndex >= 1
+      if (hidden) {
+        this.scratchDummy.position.set(0, -100, 0)
+        this.scratchDummy.scale.set(0, 0, 0)
+      } else {
+        const visibleH = Math.max(0.24, s.closedHeight * (1 - s.currentOpen * 0.88))
+        this.scratchDummy.position.set(s.wallX, s.topY - visibleH / 2, s.z)
+        this.scratchDummy.scale.set(0.12, visibleH, s.widthZ)
+      }
+      this.scratchDummy.rotation.set(0, 0, 0)
+      this.scratchDummy.updateMatrix()
+      this.shutterMesh.setMatrixAt(s.instanceIndex, this.scratchDummy.matrix)
+    }
+    this.shutterMesh.instanceMatrix.needsUpdate = true
+    this.shutterLayoutDirty = false
   }
 
   public updateCutaway(
     cutawayEnabled: boolean,
-    cameraDistanceM: number,
+    _cameraDistanceM: number,
     cameraMode: CameraMode,
     dtSeconds: number,
   ): void {
-    const autoCutawayByZoom = cameraDistanceM < 56
-    const shouldHideEnvelope = cutawayEnabled || cameraMode === 'ortho2d' || autoCutawayByZoom
-    const targetOpacity = shouldHideEnvelope ? 0 : 0.92
+    // Strictly respect user's explicit cutaway toggle (never force-open small hubs when `剖切` is OFF)
+    const shouldHideEnvelope = cutawayEnabled || cameraMode === 'ortho2d'
+    const targetOpacity = shouldHideEnvelope ? 0 : 1.0
 
-    // Keep architectural roof trusses & LED light bars visible in 3D perspective; hide cleanly in 2D Ortho top-down
-    this.overheadTrussGroup.visible = cameraMode !== 'ortho2d'
-
-    // Hide East bay 1 & 2 shutters when cutaway is active so front-right 3/4 view into Shipping/Packing is spotless
-    for (let i = 1; i < this.eastShutters.length; i += 1) {
-      const s = this.eastShutters[i]
-      if (s) {
-        s.mesh.visible = !shouldHideEnvelope
-      }
-    }
-
-    const lerpRate = Math.min(1, dtSeconds * 8)
+    const lerpRate = Math.min(1, dtSeconds * 9)
     this.currentOpacity += (targetOpacity - this.currentOpacity) * lerpRate
-    if (Math.abs(targetOpacity - this.currentOpacity) < 0.01) {
+    if (Math.abs(targetOpacity - this.currentOpacity) < 0.015) {
       this.currentOpacity = targetOpacity
     }
 
-    this.cutawayMat.opacity = this.currentOpacity
+    // Switch cleanly to true opaque depth-writing material when fully closed (eliminates X-ray bleed!)
+    const shouldBeOpaque = !shouldHideEnvelope && this.currentOpacity >= 0.98
+    if (shouldBeOpaque !== this.cutawayOpaqueState) {
+      this.cutawayOpaqueState = shouldBeOpaque
+      this.cutawayMat.transparent = !shouldBeOpaque
+      this.cutawayMat.depthWrite = shouldBeOpaque
+      this.cutawayMat.needsUpdate = true
+    }
+
+    this.cutawayMat.opacity = shouldBeOpaque ? 1.0 : this.currentOpacity
     this.cutawayMesh.visible = this.currentOpacity > 0.015
+
+    // Keep architectural transverse rafters visible in 3D cutaway; hide in 2D Ortho or under closed solid roof
+    this.overheadRaftersMesh.visible = cameraMode !== 'ortho2d' && !shouldBeOpaque
+
+    if (this.hideNearEastShutters !== shouldHideEnvelope) {
+      this.hideNearEastShutters = shouldHideEnvelope
+      this.shutterLayoutDirty = true
+    }
+  }
+
+  public isSolidClosed(): boolean {
+    return !this.cutawayMat.transparent && this.cutawayMesh.visible
   }
 
   public updateDockDoors(snapshot: DockDoorStateSnapshot, dtSeconds: number): void {
-    const updateSide = (
-      shutters: readonly AnimatedDockShutter[],
-      targets: readonly [number, number, number],
-    ): void => {
-      for (let i = 0; i < shutters.length; i += 1) {
-        const s = shutters[i]
-        const target = targets[i] ?? 0
-        if (!s) continue
-        s.currentOpen += (target - s.currentOpen) * Math.min(1, dtSeconds * 4.5)
-        const visibleH = Math.max(0.24, s.closedHeight * (1 - s.currentOpen * 0.88))
-        s.mesh.scale.y = visibleH
-        s.mesh.position.y = s.topY - visibleH / 2
+    const blend = Math.min(1, dtSeconds * 4.5)
+    let dirty = this.shutterLayoutDirty
+
+    for (let i = 0; i < this.shutters.length; i += 1) {
+      const s = this.shutters[i]!
+      const targets = s.side === 'west' ? snapshot.westOpenRatios : snapshot.eastOpenRatios
+      const target = targets[s.bayIndex] ?? 0
+      const delta = (target - s.currentOpen) * blend
+      if (Math.abs(delta) > 1e-4) {
+        s.currentOpen += delta
+        dirty = true
+      } else if (Math.abs(target - s.currentOpen) > 1e-4) {
+        s.currentOpen = target
+        dirty = true
       }
     }
-    updateSide(this.westShutters, snapshot.westOpenRatios)
-    updateSide(this.eastShutters, snapshot.eastOpenRatios)
+
+    if (dirty) {
+      this.applyShutterMatrices()
+    }
   }
 
   public dispose(): void {

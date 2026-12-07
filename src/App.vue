@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Navigation, Truck, X } from 'lucide-vue-next'
 import AlgorithmModal from '@/components/AlgorithmModal.vue'
 import AnalyticsDrawer from '@/components/AnalyticsDrawer.vue'
@@ -11,6 +11,7 @@ import SpatialSlotCallout from '@/components/SpatialSlotCallout.vue'
 import TopHudBar from '@/components/TopHudBar.vue'
 import { JP_REGION_PACK } from '@/data/regionJp'
 import { MIN_DESKTOP_VIEWPORT_PX } from '@/engine/constants'
+import type { SlotId } from '@/engine/types'
 import {
   RegionMapController,
   type FleetVehicleTelemetry,
@@ -32,7 +33,63 @@ const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 
 
 const selectedVehicle = ref<FleetVehicleTelemetry | null>(null)
 const selectedVehiclePos = ref<ScreenAnchorProjection | null>(null)
+const vehiclePopoverRef = ref<HTMLElement | null>(null)
+const vehiclePopoverHeight = ref<number>(176)
 const l1CameraPreset = ref<'overview' | 'tokyo-city' | null>('overview')
+
+const VEHICLE_CARD_WIDTH = 260
+const SAFE_SIDE_MARGIN = 20
+const SAFE_TOP_MARGIN = 68
+const SAFE_BOTTOM_MARGIN = 86
+
+let vehicleResizeObserver: ResizeObserver | null = null
+
+watch(vehiclePopoverRef, (el, _, onCleanup) => {
+  vehicleResizeObserver?.disconnect()
+  vehicleResizeObserver = null
+  if (!el) {
+    vehiclePopoverHeight.value = 176
+    return
+  }
+  const measure = () => {
+    const h = el.offsetHeight
+    if (h > 0) vehiclePopoverHeight.value = h
+  }
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    vehicleResizeObserver = new ResizeObserver(measure)
+    vehicleResizeObserver.observe(el)
+  }
+  onCleanup(() => {
+    vehicleResizeObserver?.disconnect()
+    vehicleResizeObserver = null
+  })
+})
+
+const vehiclePopoverStyle = computed(() => {
+  const pos = selectedVehiclePos.value
+  if (!pos) {
+    return { left: '20px', top: '68px' }
+  }
+  const rightCandidate = pos.x + 18
+  const leftCandidate = pos.x - 18 - VEHICLE_CARD_WIDTH
+  const rawLeft =
+    rightCandidate + VEHICLE_CARD_WIDTH <= viewportWidth.value - SAFE_SIDE_MARGIN
+      ? rightCandidate
+      : leftCandidate >= SAFE_SIDE_MARGIN
+        ? leftCandidate
+        : rightCandidate
+
+  const maxLeft = Math.max(SAFE_SIDE_MARGIN, viewportWidth.value - VEHICLE_CARD_WIDTH - SAFE_SIDE_MARGIN)
+  const left = Math.max(SAFE_SIDE_MARGIN, Math.min(maxLeft, rawLeft))
+
+  const maxTop = Math.max(
+    SAFE_TOP_MARGIN,
+    viewportHeight.value - vehiclePopoverHeight.value - SAFE_BOTTOM_MARGIN,
+  )
+  const top = Math.max(SAFE_TOP_MARGIN, Math.min(maxTop, pos.y - 24))
+  return { left: `${left}px`, top: `${top}px` }
+})
 
 let regionMapController: RegionMapController | null = null
 let warehouseController: WarehouseSceneController | null = null
@@ -96,6 +153,7 @@ function applyViewLevelActivation(): void {
 }
 
 function handleFocusHub(hubId: string): void {
+  regionMapController?.cancelPendingHubDive()
   l1CameraPreset.value = null
   store.selectHub(hubId)
   if (store.viewLevel === 'L1_REGION') {
@@ -104,13 +162,25 @@ function handleFocusHub(hubId: string): void {
 }
 
 function handlePresetOverview(): void {
+  regionMapController?.cancelPendingHubDive()
   l1CameraPreset.value = 'overview'
   regionMapController?.flyToJapanOverview()
 }
 
 function handlePresetTokyoCity(): void {
+  regionMapController?.cancelPendingHubDive()
   l1CameraPreset.value = 'tokyo-city'
   regionMapController?.flyToTokyoBayCity()
+}
+
+function handleReturnToL1(): void {
+  regionMapController?.cancelPendingHubDive()
+  l1CameraPreset.value = 'overview'
+  const wasInRegion = store.viewLevel === 'L1_REGION'
+  store.returnToRegionControlTower()
+  if (wasInRegion) {
+    regionMapController?.flyToJapanOverview()
+  }
 }
 
 function handleFlyAndDrillDown(hubId: string): void {
@@ -193,24 +263,28 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
   ) {
     event.preventDefault()
     store.togglePlay()
-    store.notifyToast(store.isPlaying ? '仿真已继续运行' : '仿真已暂停（按 Space 继续）')
     return
   }
 
   if (
     event.key === 'Escape' &&
+    !event.defaultPrevented &&
     !store.commandPaletteOpen &&
     !store.algorithmModalOpen &&
     !store.analyticsDrawerOpen
   ) {
     if (store.orderPoolOpen) {
+      event.preventDefault()
       store.setOrderPoolOpen(false)
     } else if (selectedVehicle.value) {
+      event.preventDefault()
       selectedVehicle.value = null
       selectedVehiclePos.value = null
     } else if (store.selectedSlotId) {
+      event.preventDefault()
       store.selectSlot(null)
     } else if (store.selectedHubId && store.viewLevel === 'L1_REGION') {
+      event.preventDefault()
       store.selectHub(null)
     }
   }
@@ -334,9 +408,23 @@ watch(
   },
 )
 
+watch(
+  () => store.lastReSlotReport,
+  (report) => {
+    if (!report || store.viewLevel !== 'L2_WAREHOUSE' || !warehouseController || !loadedHubId) {
+      return
+    }
+    warehouseController.syncInterior(buildWarehouseSyncPayload())
+    const movedSlotIds: readonly SlotId[] = report.moves.map((m) => m.toSlotId)
+    warehouseController.triggerReslotHighlight(movedSlotIds)
+  },
+)
+
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('keydown', handleGlobalKeydown)
+  vehicleResizeObserver?.disconnect()
+  vehicleResizeObserver = null
   regionMapController?.dispose()
   regionMapController = null
   warehouseController?.dispose()
@@ -385,6 +473,7 @@ onUnmounted(() => {
       @request-import-json="triggerJsonImportDialog"
       @focus-hub="handleFocusHub"
       @fly-and-drill-down="handleFlyAndDrillDown"
+      @return-to-l1="handleReturnToL1"
       @preset-overview="handlePresetOverview"
       @preset-tokyo-city="handlePresetTokyoCity"
     />
@@ -397,14 +486,18 @@ onUnmounted(() => {
       @fly-and-drill-down="handleFlyAndDrillDown"
     />
 
-    <!-- L1 Moving Fleet Vehicle Telemetry Popover (On Truck Click) -->
+    <!-- L1 Moving Fleet Vehicle Telemetry Popover (On Truck Click, Edge-Safe Clamped) -->
     <aside
-      v-if="store.viewLevel === 'L1_REGION' && selectedVehicle && selectedVehiclePos"
-      class="hud-surface font-numeric fixed z-30 w-[260px] rounded-xl p-3 text-[11px]"
-      :style="{
-        left: `${Math.max(24, Math.min(viewportWidth - 284, selectedVehiclePos.x + 18))}px`,
-        top: `${Math.max(72, Math.min(viewportHeight - 190, selectedVehiclePos.y - 24))}px`,
-      }"
+      v-if="
+        store.viewLevel === 'L1_REGION' &&
+        selectedVehicle &&
+        selectedVehiclePos &&
+        selectedVehiclePos.visible
+      "
+      :key="selectedVehicle.vehicleId"
+      ref="vehiclePopoverRef"
+      class="hud-surface wms-callout-enter font-numeric fixed z-30 w-[260px] rounded-xl p-3 text-[11px]"
+      :style="vehiclePopoverStyle"
     >
       <div class="flex items-center justify-between border-b border-slate-400/15 pb-1.5">
         <span class="flex items-center gap-1.5 font-semibold text-[#F1F5F9]">
@@ -422,8 +515,13 @@ onUnmounted(() => {
         </span>
         <button
           type="button"
-          class="cursor-pointer text-[#64748B] hover:text-[#F1F5F9]"
-          @click="selectedVehicle = null"
+          class="cursor-pointer text-[#64748B] transition-colors hover:text-[#F1F5F9]"
+          @click="
+            () => {
+              selectedVehicle = null
+              selectedVehiclePos = null
+            }
+          "
         >
           <X class="h-3.5 w-3.5" />
         </button>
@@ -476,6 +574,7 @@ onUnmounted(() => {
     <CommandPalette
       @capture-png="captureViewportPng"
       @request-import-json="triggerJsonImportDialog"
+      @return-to-l1="handleReturnToL1"
     />
 
     <!-- Drag-and-Drop Snapshot Overlay Feedback -->
@@ -494,54 +593,58 @@ onUnmounted(() => {
     </div>
 
     <!-- L2 Semantic Overlay Legend Pill (Top-left below Left Capsule: zero collision with CommandDock or Re-Slotting Pill) -->
-    <div
-      v-if="store.viewLevel === 'L2_WAREHOUSE' && store.overlayMode !== 'occupancy'"
-      class="hud-surface font-numeric pointer-events-none fixed left-5 top-[68px] z-30 flex items-center gap-3 rounded-lg px-3 py-1.5 text-[10px] text-[#CBD5E1]"
-    >
-      <template v-if="store.overlayMode === 'abc-heatmap'">
-        <span class="font-semibold text-[#94A3B8]">ABC 周转热度</span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#D97706]" />
-          A 类高频爆品
-        </span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#F59E0B]" />
-          B 类中频周转
-        </span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#38BDF8]" />
-          C 类长尾低频
-        </span>
-      </template>
-      <template v-else>
-        <span class="font-semibold text-[#94A3B8]">货位承重负荷</span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#EF4444]" />
-          &ge;80% 重载预警
-        </span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#D97706]" />
-          55–80%
-        </span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#F59E0B]" />
-          30–55%
-        </span>
-        <span class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-xs bg-[#10B981]" />
-          &lt;30% 轻载
-        </span>
-      </template>
-    </div>
+    <Transition name="wms-fade">
+      <div
+        v-if="store.viewLevel === 'L2_WAREHOUSE' && store.overlayMode !== 'occupancy'"
+        class="hud-surface font-numeric pointer-events-none fixed left-5 top-[68px] z-30 flex items-center gap-3 rounded-lg px-3 py-1.5 text-[10px] text-[#CBD5E1]"
+      >
+        <template v-if="store.overlayMode === 'abc-heatmap'">
+          <span class="font-semibold text-[#94A3B8]">ABC 周转热度</span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#EA580C]" />
+            A 类高频爆品
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#FACC15]" />
+            B 类中频周转
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#38BDF8]" />
+            C 类长尾低频
+          </span>
+        </template>
+        <template v-else>
+          <span class="font-semibold text-[#94A3B8]">货位承重负荷</span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#EF4444]" />
+            &ge;80% 重载预警
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#EA580C]" />
+            55–80%
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#EAB308]" />
+            30–55%
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-xs bg-[#10B981]" />
+            &lt;30% 轻载
+          </span>
+        </template>
+      </div>
+    </Transition>
 
-    <!-- Transient Precision Telemetry Toast (Top-right below Right Capsule: never collides with CommandDock or Re-Slotting Pill) -->
-    <div
-      v-if="store.statusToast"
-      class="hud-surface font-numeric pointer-events-none fixed right-5 top-[68px] z-40 flex items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] text-[#F1F5F9]"
-    >
-      <span class="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-      <span>{{ store.statusToast }}</span>
-    </div>
+    <!-- Transient Precision Telemetry Toast (Top-right below Right Capsule with smooth slide-fade Transition) -->
+    <Transition name="wms-toast">
+      <div
+        v-if="store.statusToast"
+        class="hud-surface font-numeric pointer-events-none fixed right-5 top-[68px] z-40 flex max-w-[460px] items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] text-[#F1F5F9]"
+      >
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" />
+        <span class="truncate">{{ store.statusToast }}</span>
+      </div>
+    </Transition>
 
     <!-- Desktop Widescreen Viewport Guard (< 1024px) -->
     <div

@@ -733,9 +733,9 @@ export const useWmsStore = defineStore('wms', () => {
     isBusy.value = true
     try {
       const report = await client.triggerReslot(activeHubId.value)
-      lastReSlotReport.value = report
       const state = await client.getHubState(activeHubId.value)
       applyHubViewState(state)
+      lastReSlotReport.value = report
       await refreshBenchmark()
       await refreshSlottingBenchmark()
       await persistSnapshotNow()
@@ -751,18 +751,29 @@ export const useWmsStore = defineStore('wms', () => {
 
   function togglePlay(): void {
     isPlaying.value = !isPlaying.value
+    notifyToast(isPlaying.value ? '仿真已继续运行' : '仿真已暂停（按 Space 继续）')
   }
 
   function setSpeed(nextSpeed: SimPlaybackSpeed): void {
+    if (speed.value === nextSpeed) {
+      return
+    }
     speed.value = nextSpeed
+    notifyToast(`仿真倍速已切换为 ${nextSpeed}x`)
   }
 
   function toggleCameraMode(): void {
     cameraMode.value = cameraMode.value === 'perspective' ? 'ortho2d' : 'perspective'
+    notifyToast(
+      cameraMode.value === 'ortho2d'
+        ? '视角已切换：2D 正交平面俯视'
+        : '视角已切换：3D 建筑透视',
+    )
   }
 
   function toggleCutaway(): void {
     cutawayEnabled.value = !cutawayEnabled.value
+    notifyToast(cutawayEnabled.value ? '厂房建筑剖切：已开启' : '厂房建筑剖切：已闭合外壳')
   }
 
   function toggleLevel(level: RackLevel): void {
@@ -770,24 +781,42 @@ export const useWmsStore = defineStore('wms', () => {
     if (exists) {
       // Keep at least one level visible
       if (visibleLevels.value.length <= 1) {
+        notifyToast('至少保留 1 个可见货架层')
         return
       }
       visibleLevels.value = visibleLevels.value.filter((l) => l !== level)
     } else {
       visibleLevels.value = [...visibleLevels.value, level].sort((a, b) => a - b)
     }
+    const activeStr = visibleLevels.value.map((l) => `L${l}`).join('/')
+    notifyToast(`${exists ? '已隐藏' : '已显示'} L${level} 层 · 当前可见：${activeStr}`)
   }
 
   function setOverlayMode(mode: SlotOverlayMode): void {
     overlayMode.value = mode
+    const label =
+      mode === 'abc-heatmap'
+        ? 'ABC 热力'
+        : mode === 'weight-load'
+          ? '承重负荷'
+          : '占用实景'
+    notifyToast(`货位图层已切换：${label}`)
   }
 
   function togglePerformanceMode(): void {
     performanceMode.value = !performanceMode.value
+    notifyToast(
+      performanceMode.value
+        ? '极简性能模式：已开启（隐藏园区外景）'
+        : '极简性能模式：已关闭（恢复园区外景）',
+    )
   }
 
   function toggleBaselineRoute(): void {
     showBaselineRoute.value = !showBaselineRoute.value
+    notifyToast(
+      showBaselineRoute.value ? '已叠加 S-Shape 基准虚线轨' : '已隐藏 S-Shape 基准虚线轨',
+    )
   }
 
   function selectSlot(slotId: SlotId | null): void {

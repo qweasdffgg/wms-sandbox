@@ -760,9 +760,11 @@ const JP_MASK_HOLE: readonly (readonly [number, number])[] = [
   [141.20, 45.68], // Soya Strait West (strictly below Sakhalin 45.89°N)
   [144.65, 45.68], // Soya Strait East / Sea of Okhotsk
   [145.42, 44.55], // East of Shiretoko Peninsula (west of Kunashiri)
-  [145.32, 43.95], // Nemuro Strait mid-channel
-  [145.22, 43.62], // West of Kunashiri SW tip (145.44°E, 43.65°N)
-  [145.92, 43.32], // East of Cape Nosappu (Nemuro)
+  [145.38, 44.05], // Nemuro Strait mid-channel
+  [145.42, 43.65], // East of Notsuke Peninsula (strictly west of Kunashiri SW tip 145.54°E)
+  [145.56, 43.48], // Nemuro Bay mouth (clear of Kunashiri & Habomai)
+  [145.84, 43.405], // Goyomai Channel (strictly between Cape Nosappu 145.817°E and Kaigara-jima 145.86°E)
+  [145.88, 43.31], // Southeast of Cape Nosappu (clear of Habomai Islands)
   [145.30, 42.30], // Southeast Pacific off Kushiro
   [143.65, 40.25], // Pacific off Sanriku
   [142.35, 37.50], // Pacific off Sendai / Fukushima
@@ -776,14 +778,14 @@ const JP_MASK_HOLE: readonly (readonly [number, number])[] = [
 ]
 
 const JP_MAP_CONFIG: RegionMapConfig = {
-  center: [137.4, 38.2],
-  zoom: 4.85,
-  minZoom: 4.65,
+  center: [138.0, 38.25],
+  zoom: 4.75,
+  minZoom: 4.45,
   maxZoom: 16.5,
-  // Widescreen-safe 4-edge bounds (40° x 19.8°) so 1440px-1920px viewports never auto-clamp overview zoom
+  // Widescreen-safe 4-edge bounds (48° x 22.5°) so 1280×720 & 1440×900 overview zoom never auto-clamps
   maxBounds: [
-    [117.5, 28.0],
-    [157.5, 47.8],
+    [114.0, 26.5],
+    [162.0, 49.0],
   ],
   cityFocusCenter: [139.7745, 35.6192],
   cityFocusZoom: 13.8,

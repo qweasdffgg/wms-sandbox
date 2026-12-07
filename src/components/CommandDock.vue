@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ChevronDown,
   ClipboardList,
@@ -28,12 +28,42 @@ function onDocClick(event: MouseEvent): void {
   }
 }
 
+function onKeyDown(event: KeyboardEvent): void {
+  if (
+    event.key === 'Escape' &&
+    !event.defaultPrevented &&
+    !store.commandPaletteOpen &&
+    !store.algorithmModalOpen &&
+    !store.analyticsDrawerOpen &&
+    presetMenuOpen.value
+  ) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    presetMenuOpen.value = false
+  }
+}
+
+watch([() => store.viewLevel, () => store.commandPaletteOpen], () => {
+  presetMenuOpen.value = false
+})
+
+watch(
+  () => store.lastReSlotReport,
+  (report) => {
+    if (report) {
+      dismissReslotBanner.value = false
+    }
+  },
+)
+
 onMounted(() => {
   window.addEventListener('click', onDocClick)
+  window.addEventListener('keydown', onKeyDown)
 })
 
 onUnmounted(() => {
   window.removeEventListener('click', onDocClick)
+  window.removeEventListener('keydown', onKeyDown)
 })
 
 const speeds: readonly SimPlaybackSpeed[] = [1, 5, 20]
@@ -199,7 +229,7 @@ function formatDeltaPct(val: number): string {
         </button>
       </div>
 
-      <div class="max-h-48 overflow-y-auto pr-1">
+      <div class="hud-scroll max-h-48 overflow-y-auto pr-1">
         <table class="font-numeric w-full border-collapse text-left text-[11px]">
           <thead class="sticky top-0 bg-[#0D131F] text-[10px] uppercase text-[#64748B]">
             <tr class="border-b border-slate-400/15">
@@ -276,14 +306,24 @@ function formatDeltaPct(val: number): string {
       v-if="store.viewLevel === 'L2_WAREHOUSE' && store.lastReSlotReport && !dismissReslotBanner"
       class="hud-surface font-numeric pointer-events-auto flex items-center gap-2.5 rounded-full px-3.5 py-1 text-[11px]"
     >
-      <span class="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+      <span
+        class="h-1.5 w-1.5 rounded-full"
+        :class="reSlotTimeDelta.isGain ? 'bg-[#10B981]' : 'bg-[#F59E0B]'"
+      />
       <span class="text-[#F1F5F9]">
         3D 重排完成：搬移 <strong>{{ store.lastReSlotReport.moveCount }}</strong> 托
       </span>
       <span class="text-slate-600">·</span>
       <span class="text-[#94A3B8]">
         黄金层 {{ (store.lastReSlotReport.beforeGoldenZoneHitRate * 100).toFixed(1) }}% →
-        <strong class="text-[#10B981]">
+        <strong
+          :class="
+            store.lastReSlotReport.afterGoldenZoneHitRate >=
+            store.lastReSlotReport.beforeGoldenZoneHitRate
+              ? 'text-[#10B981]'
+              : 'text-[#F59E0B]'
+          "
+        >
           {{ (store.lastReSlotReport.afterGoldenZoneHitRate * 100).toFixed(1) }}%
         </strong>
       </span>
@@ -302,7 +342,7 @@ function formatDeltaPct(val: number): string {
 
     <!-- STRICT SINGLE-ROW MINIMALIST COMMAND DOCK (height: 48px) -->
     <div
-      class="hud-surface pointer-events-auto flex h-[48px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-xl px-3"
+      class="hud-surface pointer-events-auto flex h-[48px] max-w-full shrink-0 flex-nowrap items-center gap-2 whitespace-nowrap rounded-xl px-2.5 xl:gap-2.5 xl:px-3"
     >
       <!-- Simulation Clock: Play/Pause + Speed Pill + Scenario Dropdown -->
       <div class="flex shrink-0 items-center gap-1.5">

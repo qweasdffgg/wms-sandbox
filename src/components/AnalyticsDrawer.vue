@@ -26,7 +26,18 @@ let heatmapChart: ECharts | null = null
 let networkChart: ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
 
-const MONO_FONT = '"JetBrains Mono", "IBM Plex Mono", Consolas, monospace'
+const MONO_FONT = '"JetBrains Mono", "IBM Plex Mono", "Cascadia Mono", Consolas, monospace'
+
+const TOOLTIP_BASE = {
+  backgroundColor: 'rgba(13, 19, 31, 0.94)',
+  borderColor: 'rgba(148, 163, 184, 0.22)',
+  borderWidth: 1,
+  confine: true,
+  padding: [8, 10],
+  textStyle: { color: '#F1F5F9', fontFamily: MONO_FONT, fontSize: 11 },
+  extraCssText:
+    'backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-radius: 8px; box-shadow: 0 10px 28px rgba(2, 6, 23, 0.55); font-variant-numeric: tabular-nums;',
+} as const
 
 const activeDrawerTab = ref<'L1' | 'L2'>(store.viewLevel === 'L1_REGION' ? 'L1' : 'L2')
 const isL1Focus = computed(() => activeDrawerTab.value === 'L1')
@@ -69,12 +80,13 @@ function renderPickingChart(): void {
 
   pickingChart.setOption({
     backgroundColor: 'transparent',
-    animationDuration: 320,
+    color: ['#10B981', '#64748B', '#38BDF8'],
+    animationDuration: 260,
+    animationDurationUpdate: 0,
     tooltip: {
+      ...TOOLTIP_BASE,
       trigger: 'axis',
-      backgroundColor: '#14161A',
-      borderColor: 'rgba(255,255,255,0.16)',
-      textStyle: { color: '#E5E7EB', fontFamily: MONO_FONT, fontSize: 11 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(56, 189, 248, 0.06)' } },
     },
     legend: {
       top: 0,
@@ -82,13 +94,14 @@ function renderPickingChart(): void {
       itemWidth: 10,
       itemHeight: 8,
       itemGap: 12,
-      textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      textStyle: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 10 },
     },
-    grid: { top: 48, left: 42, right: 44, bottom: 26 },
+    grid: { top: 52, left: 44, right: 44, bottom: 24 },
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.16)' } },
+      axisTick: { show: false },
       axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: [
@@ -96,17 +109,17 @@ function renderPickingChart(): void {
         type: 'value',
         name: 'm / s',
         nameGap: 10,
-        nameTextStyle: { color: '#6B7280', fontFamily: MONO_FONT, fontSize: 9 },
-        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-        axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+        nameTextStyle: { color: '#64748B', fontFamily: MONO_FONT, fontSize: 9 },
+        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.08)' } },
+        axisLabel: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 10 },
       },
       {
         type: 'value',
         name: 'UPH',
         nameGap: 10,
-        nameTextStyle: { color: '#10B981', fontFamily: MONO_FONT, fontSize: 9 },
+        nameTextStyle: { color: '#38BDF8', fontFamily: MONO_FONT, fontSize: 9 },
         splitLine: { show: false },
-        axisLabel: { color: '#10B981', fontFamily: MONO_FONT, fontSize: 10 },
+        axisLabel: { color: '#38BDF8', fontFamily: MONO_FONT, fontSize: 10 },
       },
     ],
     series: [
@@ -114,16 +127,25 @@ function renderPickingChart(): void {
         name: '行走距离(m)',
         type: 'bar',
         barMaxWidth: 20,
-        data: distances.map((v, idx) => ({
-          value: v,
-          itemStyle: { color: idx === 3 ? '#10B981' : idx === 0 ? '#F59E0B' : '#475569' },
-        })),
+        itemStyle: { color: '#10B981', borderRadius: [3, 3, 0, 0] },
+        data: distances.map((v, idx) => {
+          const isSelected = algos[idx] === store.pickingAlgorithm
+          return {
+            value: v,
+            itemStyle: {
+              color: idx === 3 ? '#10B981' : idx === 0 ? '#F59E0B' : '#475569',
+              borderColor: isSelected ? '#38BDF8' : 'transparent',
+              borderWidth: isSelected ? 1.5 : 0,
+              borderRadius: [3, 3, 0, 0],
+            },
+          }
+        }),
       },
       {
         name: '综合耗时(s)',
         type: 'bar',
         barMaxWidth: 20,
-        itemStyle: { color: '#64748B' },
+        itemStyle: { color: '#64748B', borderRadius: [3, 3, 0, 0] },
         data: totals,
       },
       {
@@ -159,22 +181,23 @@ function renderSlottingChart(): void {
 
   slottingChart.setOption({
     backgroundColor: 'transparent',
-    animationDuration: 320,
+    color: ['#38BDF8', '#10B981'],
+    animationDuration: 260,
+    animationDurationUpdate: 0,
     tooltip: {
+      ...TOOLTIP_BASE,
       trigger: 'axis',
-      backgroundColor: '#14161A',
-      borderColor: 'rgba(255,255,255,0.16)',
-      textStyle: { color: '#E5E7EB', fontFamily: MONO_FONT, fontSize: 11 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(56, 189, 248, 0.06)' } },
       formatter: (params: unknown) => {
         const list = Array.isArray(params) ? (params as Array<{ dataIndex?: number; name?: string }>) : []
         const idx = list[0]?.dataIndex ?? 0
         const name = labels[idx] ?? ''
         return [
-          `<strong>${name}</strong>`,
-          `预估总耗时: <strong>${totalSec[idx]}s</strong>`,
-          `L2 黄金层命中: <strong style="color:#10B981">${goldenPct[idx]}%</strong>`,
-          `均垂直存取耗时: <strong style="color:#F59E0B">${avgVert[idx]}s</strong>`,
-        ].join('<br/>')
+          `<div style="margin-bottom:4px;font-weight:600;color:#F8FAFC">${name}</div>`,
+          `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#94A3B8">预估总耗时</span><strong style="color:#F1F5F9">${totalSec[idx]}s</strong></div>`,
+          `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#94A3B8">L2 黄金层命中</span><strong style="color:#10B981">${goldenPct[idx]}%</strong></div>`,
+          `<div style="display:flex;justify-content:space-between;gap:14px"><span style="color:#94A3B8">均垂直存取</span><strong style="color:#F59E0B">${avgVert[idx]}s</strong></div>`,
+        ].join('')
       },
     },
     legend: {
@@ -183,13 +206,14 @@ function renderSlottingChart(): void {
       itemWidth: 10,
       itemHeight: 8,
       itemGap: 14,
-      textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      textStyle: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 10 },
     },
-    grid: { top: 48, left: 42, right: 44, bottom: 26 },
+    grid: { top: 52, left: 46, right: 44, bottom: 24 },
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.16)' } },
+      axisTick: { show: false },
       axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: [
@@ -197,9 +221,9 @@ function renderSlottingChart(): void {
         type: 'value',
         name: '耗时(s)',
         nameGap: 10,
-        nameTextStyle: { color: '#6B7280', fontFamily: MONO_FONT, fontSize: 9 },
-        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-        axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+        nameTextStyle: { color: '#64748B', fontFamily: MONO_FONT, fontSize: 9 },
+        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.08)' } },
+        axisLabel: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 10 },
       },
       {
         type: 'value',
@@ -216,9 +240,13 @@ function renderSlottingChart(): void {
         name: '预估总耗时(s)',
         type: 'bar',
         barMaxWidth: 24,
+        itemStyle: { color: '#38BDF8', borderRadius: [3, 3, 0, 0] },
         data: totalSec.map((v, idx) => ({
           value: v,
-          itemStyle: { color: idx >= 2 ? '#38BDF8' : '#475569' },
+          itemStyle: {
+            color: idx >= 2 ? '#38BDF8' : '#475569',
+            borderRadius: [3, 3, 0, 0],
+          },
         })),
       },
       {
@@ -285,10 +313,10 @@ function renderAisleHeatmapChart(): void {
     const ratio = maxVal > 0 ? val / maxVal : 0
     const labelColor =
       val === 0
-        ? 'rgba(229, 231, 235, 0.24)'
+        ? 'rgba(148, 163, 184, 0.28)'
         : ratio >= 0.42
-          ? '#0B0C0E'
-          : '#E5E7EB'
+          ? '#0D131F'
+          : '#F1F5F9'
     return {
       value: [a, l, val],
       label: {
@@ -300,32 +328,33 @@ function renderAisleHeatmapChart(): void {
 
   heatmapChart.setOption({
     backgroundColor: 'transparent',
-    animationDuration: 280,
+    animationDuration: 260,
+    animationDurationUpdate: 0,
     tooltip: {
+      ...TOOLTIP_BASE,
       position: 'top',
-      backgroundColor: '#14161A',
-      borderColor: 'rgba(255,255,255,0.16)',
-      textStyle: { color: '#E5E7EB', fontFamily: MONO_FONT, fontSize: 11 },
       formatter: (params: unknown) => {
         const p = params as { value?: [number, number, number] }
         if (!p.value) return ''
         const [aIdx, lIdx, v] = p.value
-        return `${aisleLabels[aIdx] ?? ''} · ${levelLabels[lIdx] ?? ''}<br/>拣选热度指数: <strong>${v}</strong>`
+        return `<div style="font-weight:600;color:#F8FAFC;margin-bottom:2px">${aisleLabels[aIdx] ?? ''} · ${levelLabels[lIdx] ?? ''}</div><div style="display:flex;justify-content:space-between;gap:12px"><span style="color:#94A3B8">拣选热度指数</span><strong style="color:#38BDF8">${v}</strong></div>`
       },
     },
-    grid: { top: 14, left: 36, right: 54, bottom: 26 },
+    grid: { top: 14, left: 36, right: 58, bottom: 24 },
     xAxis: {
       type: 'category',
       data: aisleLabels,
       splitArea: { show: false },
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.16)' } },
+      axisTick: { show: false },
       axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: {
       type: 'category',
       data: levelLabels,
       splitArea: { show: false },
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.16)' } },
+      axisTick: { show: false },
       axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     visualMap: {
@@ -333,11 +362,13 @@ function renderAisleHeatmapChart(): void {
       max: maxVal,
       calculable: false,
       orient: 'vertical',
-      right: 4,
+      right: 6,
       top: 'center',
       itemWidth: 10,
-      itemHeight: 110,
-      textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 9 },
+      itemHeight: 96,
+      text: [String(maxVal), '0'],
+      textGap: 6,
+      textStyle: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 9 },
       inRange: {
         color: ['#0F172A', '#1E3A5F', '#0EA5E9', '#10B981', '#F59E0B'],
       },
@@ -353,8 +384,9 @@ function renderAisleHeatmapChart(): void {
           fontSize: 9,
         },
         itemStyle: {
-          borderColor: '#0B0C0E',
+          borderColor: '#0D131F',
           borderWidth: 2,
+          borderRadius: 2,
         },
       },
     ],
@@ -382,26 +414,27 @@ function renderNetworkChart(): void {
 
   networkChart.setOption({
     backgroundColor: 'transparent',
-    animationDuration: 320,
+    animationDuration: 260,
+    animationDurationUpdate: 0,
     tooltip: {
+      ...TOOLTIP_BASE,
       trigger: 'axis',
-      backgroundColor: '#14161A',
-      borderColor: 'rgba(255,255,255,0.16)',
-      textStyle: { color: '#E5E7EB', fontFamily: MONO_FONT, fontSize: 11 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(56, 189, 248, 0.06)' } },
     },
     legend: {
       top: 0,
       left: 0,
-      itemWidth: 10,
-      itemHeight: 8,
-      itemGap: 10,
-      textStyle: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+      itemWidth: 9,
+      itemHeight: 7,
+      itemGap: 8,
+      textStyle: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 10 },
     },
-    grid: { top: 48, left: 40, right: 40, bottom: 26 },
+    grid: { top: 54, left: 42, right: 42, bottom: 24 },
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.14)' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.16)' } },
+      axisTick: { show: false },
       axisLabel: { color: '#CBD5E1', fontFamily: MONO_FONT, fontSize: 10, interval: 0 },
     },
     yAxis: [
@@ -410,9 +443,9 @@ function renderNetworkChart(): void {
         name: '%',
         nameGap: 10,
         max: 100,
-        nameTextStyle: { color: '#6B7280', fontFamily: MONO_FONT, fontSize: 9 },
-        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-        axisLabel: { color: '#9CA3AF', fontFamily: MONO_FONT, fontSize: 10 },
+        nameTextStyle: { color: '#64748B', fontFamily: MONO_FONT, fontSize: 9 },
+        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.08)' } },
+        axisLabel: { color: '#94A3B8', fontFamily: MONO_FONT, fontSize: 10 },
       },
       {
         type: 'value',
@@ -428,14 +461,14 @@ function renderNetworkChart(): void {
         name: '库容率(%)',
         type: 'bar',
         barMaxWidth: 16,
-        itemStyle: { color: '#475569' },
+        itemStyle: { color: '#475569', borderRadius: [3, 3, 0, 0] },
         data: utils,
       },
       {
         name: 'SLA 达成(%)',
         type: 'bar',
         barMaxWidth: 16,
-        itemStyle: { color: '#10B981' },
+        itemStyle: { color: '#10B981', borderRadius: [3, 3, 0, 0] },
         data: slas,
       },
       {
@@ -458,6 +491,13 @@ function renderNetworkChart(): void {
       },
     ],
   })
+}
+
+function resizeAllCharts(): void {
+  pickingChart?.resize()
+  slottingChart?.resize()
+  heatmapChart?.resize()
+  networkChart?.resize()
 }
 
 function renderAllCharts(): void {
@@ -484,17 +524,22 @@ async function mountCharts(): Promise<void> {
 
   if (drawerBodyRef.value) {
     resizeObserver = new ResizeObserver(() => {
-      pickingChart?.resize()
-      slottingChart?.resize()
-      heatmapChart?.resize()
-      networkChart?.resize()
+      resizeAllCharts()
     })
     resizeObserver.observe(drawerBodyRef.value)
   }
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && store.analyticsDrawerOpen) {
+  if (
+    event.key === 'Escape' &&
+    !event.defaultPrevented &&
+    !store.commandPaletteOpen &&
+    !store.algorithmModalOpen &&
+    store.analyticsDrawerOpen
+  ) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
     store.closeAnalyticsDrawer()
   }
 }
@@ -514,6 +559,9 @@ watch(
   [
     () => store.benchmarkResult,
     () => store.slottingBenchmarkResult,
+    () => store.lastReSlotReport,
+    () => store.pickingAlgorithm,
+    () => store.activeHubId,
     () => store.stateRevision,
     () => store.viewLevel,
   ],
@@ -523,6 +571,14 @@ watch(
     }
   },
 )
+
+watch(activeDrawerTab, async () => {
+  if (store.analyticsDrawerOpen) {
+    await nextTick()
+    resizeAllCharts()
+    renderAllCharts()
+  }
+})
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
@@ -535,14 +591,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    v-if="store.analyticsDrawerOpen"
-    class="fixed inset-0 z-40 flex items-center justify-end bg-[#0E1624]/60 backdrop-blur-xs"
-    @click.self="store.closeAnalyticsDrawer()"
-  >
-    <aside
-      class="flex h-full w-[min(92vw,880px)] flex-col border-l border-slate-400/20 bg-[#0D131F]/95 shadow-2xl backdrop-blur-xl"
+  <Transition name="wms-fade">
+    <div
+      v-if="store.analyticsDrawerOpen"
+      class="fixed inset-0 z-40 flex items-center justify-end bg-[#0E1624]/60 backdrop-blur-xs"
+      @click.self="store.closeAnalyticsDrawer()"
     >
+      <aside
+        class="hud-modal-surface flex h-full w-[min(92vw,880px)] flex-col border-y-0 border-r-0"
+      >
       <!-- Header -->
       <div class="flex items-center justify-between border-b border-slate-400/15 px-5 py-3.5">
         <div class="flex items-center gap-2.5">
@@ -633,7 +690,7 @@ onUnmounted(() => {
           </span>
           <span class="text-[#94A3B8]">
             SLA 违约
-            <strong :class="(store.kpi?.slaBreachCount ?? 0) > 0 ? 'text-rose-400' : 'text-[#F1F5F9]'">
+            <strong :class="(store.kpi?.slaBreachCount ?? 0) > 0 ? 'text-[#EF4444]' : 'text-[#F1F5F9]'">
               {{ store.kpi?.slaBreachCount ?? 0 }}
             </strong>
           </span>
@@ -655,67 +712,71 @@ onUnmounted(() => {
       </div>
 
       <!-- 4 High-Density ECharts Grid (Reordered dynamically for L1 vs L2 priority) -->
-      <div ref="drawerBodyRef" class="grid flex-1 grid-cols-2 gap-3 overflow-y-auto p-4">
+      <div
+        ref="drawerBodyRef"
+        class="hud-scroll grid flex-1 grid-cols-2 auto-rows-[minmax(252px,1fr)] gap-3 overflow-y-auto p-4"
+      >
         <!-- Chart 4: Multi-Hub Network Health (Promoted first in L1 tab) -->
         <div
-          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
+          class="flex min-h-0 flex-col rounded-lg border border-slate-400/15 bg-slate-950/55 p-3"
           :class="isL1Focus ? 'order-1' : 'order-4'"
         >
-          <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
+          <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+            <span class="font-numeric truncate text-xs font-semibold text-[#F1F5F9]">
               多仓全网库容与履约健康度对比 (5 Hubs)
             </span>
-            <span class="font-numeric text-[10px] text-[#64748B]">L1 GLOBAL</span>
+            <span class="font-numeric shrink-0 text-[10px] text-[#64748B]">L1 GLOBAL</span>
           </div>
-          <div ref="networkEl" class="h-[230px] w-full" />
+          <div ref="networkEl" class="min-h-[205px] w-full flex-1" />
         </div>
 
         <!-- Chart 1: 4 Picking Algorithms Fair Comparison -->
         <div
-          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
+          class="flex min-h-0 flex-col rounded-lg border border-slate-400/15 bg-slate-950/55 p-3"
           :class="isL1Focus ? 'order-2' : 'order-1'"
         >
-          <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
+          <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+            <span class="font-numeric truncate text-xs font-semibold text-[#F1F5F9]">
               四类拣货路径算法公平对照 ({{ store.activeHubId }})
             </span>
-            <span class="font-numeric text-[10px] text-[#38BDF8]">
+            <span class="font-numeric shrink-0 text-[10px] text-[#38BDF8]">
               {{ store.benchmarkResult?.stopCount ?? 0 }} STOPS
             </span>
           </div>
-          <div ref="pickingEl" class="h-[230px] w-full" />
+          <div ref="pickingEl" class="min-h-[205px] w-full flex-1" />
         </div>
 
         <!-- Chart 2: 3D Slotting & Re-Slotting Gain Comparison -->
         <div
-          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
+          class="flex min-h-0 flex-col rounded-lg border border-slate-400/15 bg-slate-950/55 p-3"
           :class="isL1Focus ? 'order-3' : 'order-2'"
         >
-          <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
+          <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+            <span class="font-numeric truncate text-xs font-semibold text-[#F1F5F9]">
               3D 货位策略与 Re-Slotting 重排收益
             </span>
-            <span class="font-numeric text-[10px] text-[#F59E0B]">
+            <span class="font-numeric shrink-0 text-[10px] text-[#F59E0B]">
               L2 GOLDEN ZONE
             </span>
           </div>
-          <div ref="slottingEl" class="h-[230px] w-full" />
+          <div ref="slottingEl" class="min-h-[205px] w-full flex-1" />
         </div>
 
         <!-- Chart 3: Aisle x Level Congestion & Access Heatmap -->
         <div
-          class="flex flex-col rounded-lg border border-slate-400/15 bg-slate-950/60 p-3"
+          class="flex min-h-0 flex-col rounded-lg border border-slate-400/15 bg-slate-950/55 p-3"
           :class="isL1Focus ? 'order-4' : 'order-3'"
         >
-          <div class="mb-1 flex items-center justify-between">
-            <span class="font-numeric text-xs font-semibold text-[#F1F5F9]">
+          <div class="mb-1.5 flex shrink-0 items-center justify-between gap-2">
+            <span class="font-numeric truncate text-xs font-semibold text-[#F1F5F9]">
               巷道拥堵与 L1–L4 访问热度分布 ({{ store.activeHubId }})
             </span>
-            <span class="font-numeric text-[10px] text-[#64748B]">HEATMAP</span>
+            <span class="font-numeric shrink-0 text-[10px] text-[#64748B]">HEATMAP</span>
           </div>
-          <div ref="heatmapEl" class="h-[230px] w-full" />
+          <div ref="heatmapEl" class="min-h-[205px] w-full flex-1" />
         </div>
       </div>
-    </aside>
-  </div>
+      </aside>
+    </div>
+  </Transition>
 </template>

@@ -31,11 +31,12 @@ export interface SceneSyncPayload {
 
 /**
  * Architectural Prologis / GLP Industrial Warehouse 3D Digital Twin Controller:
- * - True PBR IBL environment via RoomEnvironment + PMREMGenerator (environmentIntensity = 0.65)
+ * - True PBR IBL environment via RoomEnvironment + PMREMGenerator (environmentIntensity = 0.72)
  * - Clean cold slate-blue atmosphere (#0E1624) with crisp linear horizon fog (zero muddy dark green)
- * - Three-point architectural lighting: cool-white PCFSoftShadowMap key + slate hemisphere + interior LED lights
- * - Locked golden 3/4 high architectural camera (~40° pitch, ~42° azimuth) centered in the 65% safe zone
- * - Perspective <-> 2D Orthographic smooth switching + isolated slot raycasting
+ * - Three-point architectural lighting with hub-fitted dynamic PCFShadowMap frustums
+ * - Analytical golden 3/4 architectural framing (39.5° elevation, 39° azimuth) optically centered
+ *   in the safe zone across all 5 hubs (JP-TYO..JP-SPK) and both 1440×900 & 1280×720 viewports
+ * - Perspective <-> 2D Orthographic smooth switching, isolated slot raycasting & 3D re-slot pulse
  */
 export class WarehouseSceneController {
   private readonly container: HTMLElement
@@ -49,6 +50,7 @@ export class WarehouseSceneController {
   private readonly controls: OrbitControls
 
   private readonly sunLight: THREE.DirectionalLight
+  private readonly skyFillLight: THREE.DirectionalLight
   private readonly interiorLightsGroup = new THREE.Group()
 
   private readonly raycaster = new THREE.Raycaster()
@@ -67,6 +69,7 @@ export class WarehouseSceneController {
   private playbackSpeed = 5
   private selectedSlotId: SlotId | null = null
   private active = false
+  private needsReframeOnValidSize = false
 
   private transitionAlpha = 1
   private readonly camFromPos = new THREE.Vector3()
@@ -91,14 +94,16 @@ export class WarehouseSceneController {
     this.container = container
     this.callbacks = callbacks
 
-    const width = Math.max(1, container.clientWidth)
-    const height = Math.max(1, container.clientHeight)
+    const fallbackW = typeof window !== 'undefined' ? Math.max(1, window.innerWidth) : 1440
+    const fallbackH = typeof window !== 'undefined' ? Math.max(1, window.innerHeight) : 900
+    const width = container.clientWidth >= 10 ? container.clientWidth : fallbackW
+    const height = container.clientHeight >= 10 ? container.clientHeight : fallbackH
     const aspect = width / height
 
-    // Clean cold slate-blue atmosphere & crisp linear horizon fog (keeps warehouse 100% sharp!)
+    // Clean cold slate-blue atmosphere & crisp linear horizon fog (keeps entire warehouse + apron 100% sharp)
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(0x0e1624)
-    this.scene.fog = new THREE.Fog(0x0e1624, 150, 370)
+    this.scene.fog = new THREE.Fog(0x0e1624, 175, 410)
 
     this.perspectiveCamera = new THREE.PerspectiveCamera(40, aspect, 0.5, 650)
     this.orthoCamera = new THREE.OrthographicCamera(-50 * aspect, 50 * aspect, 50, -50, 0.5, 400)
@@ -112,55 +117,57 @@ export class WarehouseSceneController {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.setSize(width, height)
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.16
+    this.renderer.toneMappingExposure = 1.18
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.domElement.style.display = 'block'
     this.renderer.domElement.style.width = '100%'
     this.renderer.domElement.style.height = '100%'
     container.appendChild(this.renderer.domElement)
 
-    // True PBR Studio Environment Map via RoomEnvironment + PMREMGenerator (eliminates dead-black plastic look!)
+    // True PBR Studio Environment Map via RoomEnvironment + PMREMGenerator
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer)
     const roomEnv = new RoomEnvironment()
     this.envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04)
     this.scene.environment = this.envRenderTarget.texture
-    this.scene.environmentIntensity = 0.65
+    this.scene.environmentIntensity = 0.72
     roomEnv.dispose()
     pmremGenerator.dispose()
 
     // Three-Point Architectural Illumination
-    const hemiLight = new THREE.HemisphereLight(0xb8d0f0, 0x1e293b, 0.85)
+    const hemiLight = new THREE.HemisphereLight(0xc2d8f5, 0x1e293b, 0.92)
     hemiLight.position.set(0, 80, 0)
     this.scene.add(hemiLight)
 
-    // Soft cool-white architectural key light casting artifact-free PCF soft shadows
-    this.sunLight = new THREE.DirectionalLight(0xeef5ff, 2.25)
+    // Soft cool-white architectural key light casting tightly-fitted PCF soft shadows
+    this.sunLight = new THREE.DirectionalLight(0xf2f7ff, 2.35)
     this.sunLight.position.set(82, 92, 68)
     this.sunLight.castShadow = true
     this.sunLight.shadow.mapSize.set(2048, 2048)
     this.sunLight.shadow.camera.near = 15
-    this.sunLight.shadow.camera.far = 260
-    this.sunLight.shadow.camera.left = -74
-    this.sunLight.shadow.camera.right = 74
-    this.sunLight.shadow.camera.top = 58
-    this.sunLight.shadow.camera.bottom = -58
-    this.sunLight.shadow.bias = -0.00075
-    this.sunLight.shadow.normalBias = 0.065
+    this.sunLight.shadow.camera.far = 220
+    this.sunLight.shadow.camera.left = -64
+    this.sunLight.shadow.camera.right = 64
+    this.sunLight.shadow.camera.top = 48
+    this.sunLight.shadow.camera.bottom = -48
+    this.sunLight.shadow.bias = -0.00045
+    this.sunLight.shadow.normalBias = 0.045
+    this.sunLight.shadow.radius = 2.0
     this.scene.add(this.sunLight)
     this.scene.add(this.sunLight.target)
 
-    // Subtle cool sky fill light from NW for crisp architectural bevel definition
-    const skyFillLight = new THREE.DirectionalLight(0x93c5fd, 0.42)
-    skyFillLight.position.set(-68, 52, -62)
-    this.scene.add(skyFillLight)
+    // Cool sky fill light from opposite NW for crisp architectural bevel & racking definition
+    this.skyFillLight = new THREE.DirectionalLight(0x93c5fd, 0.48)
+    this.skyFillLight.position.set(-68, 54, -58)
+    this.scene.add(this.skyFillLight)
+    this.scene.add(this.skyFillLight.target)
 
     this.scene.add(this.interiorLightsGroup)
 
     this.controls = new OrbitControls(this.activeCamera, this.renderer.domElement)
     this.controls.enableDamping = true
-    this.controls.dampingFactor = 0.075
+    this.controls.dampingFactor = 0.065
     this.controls.maxPolarAngle = Math.PI * 0.45
     this.controls.minDistance = 14
     this.controls.maxDistance = 195
@@ -215,20 +222,25 @@ export class WarehouseSceneController {
 
     const lenM = topology.totalLengthXMm / 1000
     const depthM = topology.totalDepthZMm / 1000
+    const heightM = topology.clearHeightYMm / 1000
     const cx = lenM / 2
     const cz = depthM / 2
 
-    // Center shadow frustum around active warehouse + outer dock aprons
-    this.sunLight.position.set(cx + 52, 86, cz + 46)
-    this.sunLight.target.position.set(cx, 0, cz)
-    this.sunLight.target.updateMatrixWorld()
+    // Dynamically fit sunLight shadow frustum to active hub footprint + outer loading dock aprons
+    this.fitSunShadowFrustum(lenM, depthM, heightM)
+
+    // Aim NW cool architectural fill light cleanly at active warehouse center
+    this.skyFillLight.position.set(cx - Math.max(48, lenM * 0.8), 54, cz - Math.max(38, depthM * 1.6))
+    this.skyFillLight.target.position.set(cx, 0, cz)
+    this.skyFillLight.target.updateMatrixWorld()
 
     // Broad cool-white high-bay overhead interior LED illumination across the rack hall
     this.interiorLightsGroup.clear()
     const highBayXs = [lenM * 0.22, lenM * 0.5, lenM * 0.78]
+    const bayLightRange = Math.max(58, lenM * 0.85)
     for (const lx of highBayXs) {
-      const bayLight = new THREE.PointLight(0xf0f6ff, 44, 72, 1.28)
-      bayLight.position.set(lx, topology.clearHeightYMm / 1000 - 0.9, cz)
+      const bayLight = new THREE.PointLight(0xf4f8ff, 50, bayLightRange, 1.25)
+      bayLight.position.set(lx, heightM - 0.85, cz)
       this.interiorLightsGroup.add(bayLight)
     }
 
@@ -253,6 +265,68 @@ export class WarehouseSceneController {
     this.frameCameraToTopology(topology, this.cameraMode, false)
   }
 
+  /**
+   * Tightly projects the active hub's building + outer West/East dock bays and semi-trucks
+   * into sunLight's orthographic shadow camera space so every 2048×2048 shadow texel delivers
+   * crisp, artifact-free architectural shadows from JP-TYO down to JP-FUK/JP-SPK.
+   */
+  private fitSunShadowFrustum(lenM: number, depthM: number, heightM: number): void {
+    const cx = lenM / 2
+    const cz = depthM / 2
+    const lightDist = Math.max(76, Math.max(lenM, depthM) * 1.15)
+
+    this.sunLight.position.set(cx + lightDist * 0.52, lightDist * 0.86, cz + lightDist * 0.45)
+    this.sunLight.target.position.set(cx, 0, cz)
+    this.sunLight.updateMatrixWorld(true)
+    this.sunLight.target.updateMatrixWorld(true)
+
+    const shadowCam = this.sunLight.shadow.camera
+    shadowCam.position.copy(this.sunLight.position)
+    shadowCam.up.set(0, 1, 0)
+    shadowCam.lookAt(this.sunLight.target.position)
+    shadowCam.updateMatrixWorld(true)
+
+    const invLightMat = new THREE.Matrix4().copy(shadowCam.matrixWorld).invert()
+    const corner = new THREE.Vector3()
+
+    const minX = -26
+    const maxX = lenM + 26
+    const minY = -0.35
+    const maxY = heightM + 0.6
+    const minZ = -10
+    const maxZ = depthM + 10
+
+    let lsMinX = Infinity
+    let lsMaxX = -Infinity
+    let lsMinY = Infinity
+    let lsMaxY = -Infinity
+    let lsMinZ = Infinity
+    let lsMaxZ = -Infinity
+
+    for (const x of [minX, maxX]) {
+      for (const y of [minY, maxY]) {
+        for (const z of [minZ, maxZ]) {
+          corner.set(x, y, z).applyMatrix4(invLightMat)
+          if (corner.x < lsMinX) lsMinX = corner.x
+          if (corner.x > lsMaxX) lsMaxX = corner.x
+          if (corner.y < lsMinY) lsMinY = corner.y
+          if (corner.y > lsMaxY) lsMaxY = corner.y
+          if (corner.z < lsMinZ) lsMinZ = corner.z
+          if (corner.z > lsMaxZ) lsMaxZ = corner.z
+        }
+      }
+    }
+
+    const padXY = 2.5
+    shadowCam.left = lsMinX - padXY
+    shadowCam.right = lsMaxX + padXY
+    shadowCam.bottom = lsMinY - padXY
+    shadowCam.top = lsMaxY + padXY
+    shadowCam.near = Math.max(5, -lsMaxZ - 6)
+    shadowCam.far = Math.max(shadowCam.near + 45, -lsMinZ + 12)
+    shadowCam.updateProjectionMatrix()
+  }
+
   public syncInterior(sync: SceneSyncPayload): void {
     this.selectedSlotId = sync.selectedSlotId
     if (!this.interior) return
@@ -269,6 +343,10 @@ export class WarehouseSceneController {
         this.selectedSlotId ? this.projectSlotToScreen(this.selectedSlotId) : null,
       )
     }
+  }
+
+  public triggerReslotHighlight(movedSlotIds?: readonly SlotId[]): void {
+    this.interior?.triggerReslotHighlight(movedSlotIds)
   }
 
   public updateRoutes(
@@ -341,15 +419,23 @@ export class WarehouseSceneController {
   ): void {
     const lenM = topology.totalLengthXMm / 1000
     const depthM = topology.totalDepthZMm / 1000
+    const heightM = topology.clearHeightYMm / 1000
     const cx = lenM / 2
     const cz = depthM / 2
 
-    const width = Math.max(1, this.container.clientWidth)
-    const height = Math.max(1, this.container.clientHeight)
+    const hasValidContainerSize =
+      this.container.clientWidth >= 10 && this.container.clientHeight >= 10
+    this.needsReframeOnValidSize = !hasValidContainerSize
+
+    const fallbackW = typeof window !== 'undefined' ? Math.max(1, window.innerWidth) : 1440
+    const fallbackH = typeof window !== 'undefined' ? Math.max(1, window.innerHeight) : 900
+    const width = hasValidContainerSize ? this.container.clientWidth : fallbackW
+    const height = hasValidContainerSize ? this.container.clientHeight : fallbackH
     const aspect = width / height
 
     if (mode === 'ortho2d') {
-      const spanX = lenM * 0.62
+      // Include outer West/East loading docks & parked/reversing semi-trucks 100% uncropped in 2D Ortho
+      const spanX = lenM * 0.5 + 23.0
       const spanZ = depthM * 0.86
       const halfH = Math.max(spanZ, spanX / Math.max(0.5, aspect))
       const halfW = halfH * aspect
@@ -379,19 +465,63 @@ export class WarehouseSceneController {
     this.perspectiveCamera.up.set(0, 1, 0)
     this.perspectiveCamera.updateProjectionMatrix()
 
-    // Golden 3/4 High Architectural Vantage (~40° elevation pitch, ~42° front-right azimuth)
-    // Frames the entire cutaway steel warehouse & outer loading bays cleanly inside the 65% central safe zone
-    const radius = Math.max(lenM, depthM * 1.55) * 1.44
-    const elevRad = (40 * Math.PI) / 180
-    const azimRad = (42 * Math.PI) / 180
-    const horizR = radius * Math.cos(elevRad)
+    // Analytical Golden 3/4 Architectural Framing (39.5° elevation pitch, 39° front-right azimuth)
+    // Optically centers the cutaway warehouse inside the safe zone (between 44px top HUD & 48px bottom dock)
+    // across all 5 hubs (JP-TYO..JP-SPK) and both 1440×900 & 1280×720 widescreen aspect ratios.
+    const elevRad = (39.5 * Math.PI) / 180
+    const azimRad = (39.0 * Math.PI) / 180
+    const viewDir = new THREE.Vector3(
+      Math.cos(elevRad) * Math.sin(azimRad),
+      Math.sin(elevRad),
+      Math.cos(elevRad) * Math.cos(azimRad),
+    ).normalize()
+    const horizRight = new THREE.Vector3(Math.cos(azimRad), 0, -Math.sin(azimRad))
+    const horizBack = new THREE.Vector3(-Math.sin(azimRad), 0, -Math.cos(azimRad))
 
-    const desiredPos = new THREE.Vector3(
-      cx + horizR * Math.sin(azimRad),
-      2.0 + radius * Math.sin(elevRad),
-      cz + horizR * Math.cos(azimRad),
-    )
-    const desiredTarget = new THREE.Vector3(cx + 0.8, 1.8, cz + 0.6)
+    const tanV = Math.tan((this.perspectiveCamera.fov * Math.PI) / 360)
+    const tanH = tanV * aspect
+    const bldgCorners: THREE.Vector3[] = []
+    for (const x of [0, lenM]) {
+      for (const y of [0, heightM]) {
+        for (const z of [0, depthM]) {
+          bldgCorners.push(new THREE.Vector3(x, y, z))
+        }
+      }
+    }
+
+    const probeCam = this.perspectiveCamera.clone()
+    const desiredTarget = new THREE.Vector3(cx, 2.0, cz)
+    let dist = Math.max(lenM, depthM * 1.6) * 1.42
+    const projCorner = new THREE.Vector3()
+
+    for (let iter = 0; iter < 4; iter += 1) {
+      probeCam.position.copy(desiredTarget).addScaledVector(viewDir, dist)
+      probeCam.lookAt(desiredTarget)
+      probeCam.updateMatrixWorld(true)
+
+      let minX = Infinity
+      let maxX = -Infinity
+      let minY = Infinity
+      let maxY = -Infinity
+      for (let i = 0; i < bldgCorners.length; i += 1) {
+        projCorner.copy(bldgCorners[i]!).project(probeCam)
+        if (projCorner.x < minX) minX = projCorner.x
+        if (projCorner.x > maxX) maxX = projCorner.x
+        if (projCorner.y < minY) minY = projCorner.y
+        if (projCorner.y > maxY) maxY = projCorner.y
+      }
+
+      const scaleNeeded = Math.max((maxX - minX) / (2 * 0.68), (maxY - minY) / (2 * 0.66))
+      dist *= scaleNeeded
+
+      // Center optically horizontally (0) and slightly above vertical center (+0.02) for 48px dock clearance
+      const midX = (minX + maxX) * 0.5
+      const midY = (minY + maxY) * 0.5 - 0.02
+      desiredTarget.addScaledVector(horizRight, midX * dist * tanH * 0.85)
+      desiredTarget.addScaledVector(horizBack, ((midY * dist * tanV) / Math.sin(elevRad)) * 0.85)
+    }
+
+    const desiredPos = desiredTarget.clone().addScaledVector(viewDir, dist)
 
     this.activeCamera = this.perspectiveCamera
     this.controls.object = this.perspectiveCamera
@@ -414,8 +544,10 @@ export class WarehouseSceneController {
 
   public handleResize(): void {
     if (this.disposed) return
-    const width = Math.max(1, this.container.clientWidth)
-    const height = Math.max(1, this.container.clientHeight)
+    if (this.container.clientWidth < 10 || this.container.clientHeight < 10) return
+
+    const width = this.container.clientWidth
+    const height = this.container.clientHeight
     const aspect = width / height
 
     this.renderer.setSize(width, height)
@@ -423,9 +555,13 @@ export class WarehouseSceneController {
     this.perspectiveCamera.updateProjectionMatrix()
 
     if (this.currentTopology) {
+      if (this.needsReframeOnValidSize) {
+        this.frameCameraToTopology(this.currentTopology, this.cameraMode, false)
+        return
+      }
       const lenM = this.currentTopology.totalLengthXMm / 1000
       const depthM = this.currentTopology.totalDepthZMm / 1000
-      const halfH = Math.max(depthM * 0.86, (lenM * 0.62) / Math.max(0.5, aspect))
+      const halfH = Math.max(depthM * 0.86, (lenM * 0.5 + 23.0) / Math.max(0.5, aspect))
       const halfW = halfH * aspect
       this.orthoCamera.left = -halfW
       this.orthoCamera.right = halfW
@@ -448,7 +584,9 @@ export class WarehouseSceneController {
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.pointerMoved || !this.interior) return
+    if (event.button !== 0 || this.pointerMoved || !this.interior || this.shell?.isSolidClosed()) {
+      return
+    }
     const rect = this.renderer.domElement.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
 
@@ -458,13 +596,16 @@ export class WarehouseSceneController {
     this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera)
     const hits = this.raycaster.intersectObject(this.interior.pickableSlotsMesh, false)
 
-    if (hits.length > 0 && hits[0] && hits[0].instanceId !== undefined) {
-      const slot = this.interior.getSlotByInstanceId(hits[0].instanceId)
-      if (slot) {
-        this.selectedSlotId = slot.slotId
-        this.callbacks.onSlotSelected(slot.slotId)
-        this.callbacks.onProjectionUpdated(this.projectSlotToScreen(slot.slotId))
-        return
+    for (let i = 0; i < hits.length; i += 1) {
+      const hit = hits[i]
+      if (hit && hit.instanceId !== undefined) {
+        const slot = this.interior.getSlotByInstanceId(hit.instanceId)
+        if (slot) {
+          this.selectedSlotId = slot.slotId
+          this.callbacks.onSlotSelected(slot.slotId)
+          this.callbacks.onProjectionUpdated(this.projectSlotToScreen(slot.slotId))
+          return
+        }
       }
     }
 
@@ -520,6 +661,9 @@ export class WarehouseSceneController {
         this.shell.updateCutaway(this.cutawayEnabled, camDist, this.cameraMode, dt)
         if (this.yard) {
           this.shell.updateDockDoors(this.yard.getDockDoorStates(), dt)
+        }
+        if (this.interior) {
+          this.interior.group.visible = !this.shell.isSolidClosed()
         }
       }
 

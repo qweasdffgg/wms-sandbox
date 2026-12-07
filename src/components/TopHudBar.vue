@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
   BarChart3,
@@ -39,6 +39,7 @@ const emit = defineEmits<{
   requestImportJson: []
   focusHub: [hubId: string]
   flyAndDrillDown: [hubId: string]
+  returnToL1: []
   presetOverview: []
   presetTokyoCity: []
 }>()
@@ -52,6 +53,33 @@ const regionMenuRef = ref<HTMLDivElement | null>(null)
 const hubMenuRef = ref<HTMLDivElement | null>(null)
 const overlayMenuRef = ref<HTMLDivElement | null>(null)
 const moreMenuRef = ref<HTMLDivElement | null>(null)
+
+const hasOpenMenu = computed<boolean>(
+  () => regionMenuOpen.value || hubMenuOpen.value || overlayMenuOpen.value || moreMenuOpen.value,
+)
+
+function closeAllMenus(): void {
+  regionMenuOpen.value = false
+  hubMenuOpen.value = false
+  overlayMenuOpen.value = false
+  moreMenuOpen.value = false
+}
+
+function toggleMenu(menu: 'region' | 'hub' | 'overlay' | 'more'): void {
+  const next =
+    menu === 'region'
+      ? !regionMenuOpen.value
+      : menu === 'hub'
+        ? !hubMenuOpen.value
+        : menu === 'overlay'
+          ? !overlayMenuOpen.value
+          : !moreMenuOpen.value
+  closeAllMenus()
+  if (menu === 'region') regionMenuOpen.value = next
+  else if (menu === 'hub') hubMenuOpen.value = next
+  else if (menu === 'overlay') overlayMenuOpen.value = next
+  else moreMenuOpen.value = next
+}
 
 function onDocClick(event: MouseEvent): void {
   const target = event.target as Node
@@ -69,19 +97,37 @@ function onDocClick(event: MouseEvent): void {
   }
 }
 
+function onKeyDown(event: KeyboardEvent): void {
+  if (
+    event.key === 'Escape' &&
+    !event.defaultPrevented &&
+    !store.commandPaletteOpen &&
+    !store.algorithmModalOpen &&
+    !store.analyticsDrawerOpen &&
+    hasOpenMenu.value
+  ) {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    closeAllMenus()
+  }
+}
+
+watch([() => store.viewLevel, () => store.commandPaletteOpen], () => {
+  closeAllMenus()
+})
+
 onMounted(() => {
   window.addEventListener('click', onDocClick)
+  window.addEventListener('keydown', onKeyDown)
 })
 
 onUnmounted(() => {
   window.removeEventListener('click', onDocClick)
+  window.removeEventListener('keydown', onKeyDown)
 })
 
 function closeMenusAndRun(fn: () => void | Promise<void>): void {
-  regionMenuOpen.value = false
-  hubMenuOpen.value = false
-  overlayMenuOpen.value = false
-  moreMenuOpen.value = false
+  closeAllMenus()
   void fn()
 }
 
@@ -98,7 +144,7 @@ const utilizationPct = computed<string>(() => {
 
 const slaPct = computed<string>(() => `${(store.networkSlaComplianceRate * 100).toFixed(1)}%`)
 
-const drawCallBudget = computed<number>(() => (store.viewLevel === 'L2_WAREHOUSE' ? 120 : 60))
+const drawCallBudget = computed<number>(() => (store.viewLevel === 'L2_WAREHOUSE' ? 30 : 30))
 const drawCallHealthy = computed<boolean>(() => store.drawCalls <= drawCallBudget.value)
 
 const overlayOptions: readonly { id: SlotOverlayMode; label: string; desc: string }[] = [
@@ -129,11 +175,11 @@ const activeHubShortLabel = computed<string>(() => {
 <template>
   <!-- Strict Single-Row Minimalist Architectural Header (height: 44px on both 1280px & 1440px) -->
   <header
-    class="pointer-events-none fixed inset-x-5 top-4 z-30 flex items-center justify-between gap-3"
+    class="pointer-events-none fixed inset-x-5 top-4 z-30 flex flex-nowrap items-center justify-between gap-3"
   >
     <!-- LEFT SINGLE-ROW GLASS CAPSULE (44px) -->
     <div
-      class="hud-surface pointer-events-auto flex h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5"
+      class="hud-surface pointer-events-auto flex h-[44px] shrink-0 flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 xl:gap-2"
     >
       <!-- Breathing 6px Status Dot + Brand / Return -->
       <button
@@ -141,7 +187,7 @@ const activeHubShortLabel = computed<string>(() => {
         type="button"
         class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-slate-400/20 bg-slate-800/45 px-2 py-1 text-[11px] font-medium text-[#F1F5F9] transition-colors hover:border-sky-400/40 hover:bg-sky-400/10"
         title="返回 L1 日本全境多仓控制塔"
-        @click="store.returnToRegionControlTower()"
+        @click="emit('returnToL1')"
       >
         <ArrowLeft class="h-3.5 w-3.5 text-[#94A3B8]" />
         <span>全境</span>
@@ -174,13 +220,7 @@ const activeHubShortLabel = computed<string>(() => {
               ? 'hud-pill-active'
               : 'border-transparent text-[#F1F5F9] hover:border-slate-400/20 hover:bg-slate-800/45'
           "
-          @click.stop="
-            () => {
-              overlayMenuOpen = false
-              moreMenuOpen = false
-              regionMenuOpen = !regionMenuOpen
-            }
-          "
+          @click.stop="toggleMenu('region')"
         >
           <Globe2 class="h-3.5 w-3.5 text-[#94A3B8]" />
           <span>{{ activeRegionLabel }}</span>
@@ -219,13 +259,7 @@ const activeHubShortLabel = computed<string>(() => {
               ? 'hud-pill-active'
               : 'border-transparent text-[#F1F5F9] hover:border-slate-400/20 hover:bg-slate-800/45'
           "
-          @click.stop="
-            () => {
-              overlayMenuOpen = false
-              moreMenuOpen = false
-              hubMenuOpen = !hubMenuOpen
-            }
-          "
+          @click.stop="toggleMenu('hub')"
         >
           <span
             class="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -278,7 +312,7 @@ const activeHubShortLabel = computed<string>(() => {
 
     <!-- RIGHT SINGLE-ROW GLASS CAPSULE (44px) -->
     <div
-      class="hud-surface pointer-events-auto flex h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2"
+      class="hud-surface pointer-events-auto flex h-[44px] shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap rounded-lg px-2 xl:gap-1.5"
     >
       <!-- Unified L1 / L2 Segmented Switcher (Soft Ice-Blue Active State) -->
       <div class="flex shrink-0 items-center rounded-md border border-slate-400/15 bg-slate-950/50 p-0.5">
@@ -290,7 +324,7 @@ const activeHubShortLabel = computed<string>(() => {
               ? 'hud-pill-active font-semibold'
               : 'border border-transparent text-[#94A3B8] hover:text-[#F1F5F9]'
           "
-          @click="store.returnToRegionControlTower()"
+          @click="emit('returnToL1')"
         >
           L1 全境
         </button>
@@ -423,12 +457,7 @@ const activeHubShortLabel = computed<string>(() => {
                 : 'border-slate-400/15 bg-slate-950/40 text-[#94A3B8] hover:text-[#F1F5F9]'
             "
             title="切换货位数据图层"
-            @click.stop="
-              () => {
-                moreMenuOpen = false
-                overlayMenuOpen = !overlayMenuOpen
-              }
-            "
+            @click.stop="toggleMenu('overlay')"
           >
             <Layers class="h-3 w-3" />
             <span>{{ activeOverlayLabel }}</span>
@@ -520,19 +549,14 @@ const activeHubShortLabel = computed<string>(() => {
           "
           title="更多工具、性能遥测与数据导入导出"
           aria-label="更多菜单"
-          @click.stop="
-            () => {
-              overlayMenuOpen = false
-              moreMenuOpen = !moreMenuOpen
-            }
-          "
+          @click.stop="toggleMenu('more')"
         >
           <MoreHorizontal class="h-4 w-4" />
         </button>
 
         <div
           v-if="moreMenuOpen"
-          class="hud-surface font-numeric absolute right-0 top-10 z-40 w-[268px] rounded-lg p-1.5 text-[11px]"
+          class="hud-surface hud-scroll font-numeric absolute right-0 top-10 z-40 max-h-[calc(100vh-92px)] w-[268px] overflow-y-auto rounded-lg p-1.5 text-[11px]"
         >
           <!-- Live WebGL Telemetry Header -->
           <div
@@ -711,7 +735,7 @@ const activeHubShortLabel = computed<string>(() => {
           </button>
           <button
             type="button"
-            class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-rose-400 hover:bg-rose-500/10"
+            class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[#EF4444] hover:bg-red-500/10"
             @click="closeMenusAndRun(() => store.clearLocalArchiveOnly())"
           >
             <Trash2 class="h-3.5 w-3.5" />
